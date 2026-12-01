@@ -2,6 +2,12 @@
 // Newest first. Plain words, one line each.
 window.WHATS_NEW = [
   {
+    version: '1.0.39',
+    items: [
+      'Moving GIFs inside a PowerPoint now play right on their slides.',
+    ],
+  },
+  {
     version: '1.0.38',
     items: [
       'Your list only shows boards you made or were added to.',
