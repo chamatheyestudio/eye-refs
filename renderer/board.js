@@ -404,7 +404,7 @@
         // The pages around this one, to jump straight to. A dot marks a slide with video.
         const from = Math.max(1, Math.min(total - 8, n - 4)), to = Math.min(total, from + 8);
         const strip = el('div', { class: 'pg-strip' });
-        const withVideo = new Set((one.videos || []).map((v) => v.page));
+        const withVideo = new Set((one.videos || []).filter((v) => !v.gif).map((v) => v.page));
         for (let pnum = from; pnum <= to; pnum++) {
           const t = el('button', { class: 'pg-th' + (pnum === n ? ' on' : ''), title: `Page ${pnum}`, 'aria-label': `Page ${pnum}` });
           if (withVideo.has(pnum)) t.append(el('span', { class: 'pg-vid' }));
@@ -1646,6 +1646,15 @@
     box.dataset.key = key;
     box.innerHTML = '';
     for (const v of want) {
+      // A moving GIF just plays, in its own spot, with the slide's crop
+      if (v.gif) {
+        const c = v.crop || { l: 0, t: 0, r: 0, b: 0 };
+        const fw = Math.max(0.01, 1 - c.l - c.r), fh = Math.max(0.01, 1 - c.t - c.b);
+        const img = el('img', { draggable: 'false', alt: '', style: `left:${(-c.l / fw) * 100}%;top:${(-c.t / fh) * 100}%;width:${100 / fw}%;height:${100 / fh}%` });
+        img.src = mediaUrl(v.src);
+        box.append(el('div', { class: 'slide-gif', style: `left:${v.x * 100}%;top:${v.y * 100}%;width:${v.w * 100}%;height:${v.h * 100}%` }, img));
+        continue;
+      }
       const wrap = el('div', { class: 'slide-vid', style: `left:${v.x * 100}%;top:${v.y * 100}%;width:${v.w * 100}%;height:${v.h * 100}%`, 'data-fps': v.fps || '' });
       const video = el('video', { preload: 'metadata', playsinline: '' });
       video.loop = true;
@@ -1781,7 +1790,9 @@
     try {
       await spreadPages(r.pdf, { original: cur.original, doc: cur.src, ext: cur.ext, size: cur.size, videos: r.videos }, { x: cur.x, y: cur.y + 110 }, { exact: true, extra: [{ id, fields: { deleted: true } }] });
     } catch (_) { return toast("Couldn't show the pages of that one.", true); }
-    if ((r.videos || []).length) toast(r.videos.length === 1 ? 'Pages ready. The video plays right on its slide.' : `Pages ready. ${r.videos.length} videos play right on their slides.`);
+    const nv = (r.videos || []).filter((v) => !v.gif).length, ng = (r.videos || []).length - nv;
+    if (nv) toast(nv === 1 ? 'Pages ready. The video plays right on its slide.' : `Pages ready. ${nv} videos play right on their slides.`);
+    else if (ng) toast(ng === 1 ? 'Pages ready. The GIF plays right on its slide.' : `Pages ready. ${ng} GIFs play right on their slides.`);
   }
   // Once a converter is installed, the cards that were waiting become pages
   function retryPages() {
@@ -1818,7 +1829,7 @@
       const it = B.items.get(id);
       const page = it.page || 1;
       const name = bareName(it.original || 'Slide');
-      const results = (it.videos || []).filter((v) => v.page === page || it.single).map((v) => ({ kind: 'video', src: v.src, duration: v.duration, fps: v.fps, original: `${name} slide ${page}.mp4`, page }));
+      const results = (it.videos || []).filter((v) => !v.gif && (v.page === page || it.single)).map((v) => ({ kind: 'video', src: v.src, duration: v.duration, fps: v.fps, original: `${name} slide ${page}.mp4`, page }));
       if (it.doc && /^pptx?$|^ppsx$|^potx$/i.test(it.ext || '')) {
         const r = await api.docMedia(pid, it.doc, page).catch(() => null);
         if (leftBoard(pid)) return true;

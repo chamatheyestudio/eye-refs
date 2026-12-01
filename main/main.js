@@ -1054,11 +1054,12 @@ handle('doc:pages', async (projectId, src, original) => {
         if (!seen.has(v.part)) {
           const out = await office.extract(copy, v.part, path.join(work, 'media'));
           const r = out ? await media.importFile(s.mediaDir, out, me, known).catch(() => null) : null;
-          seen.set(v.part, r && r.kind === 'video' ? r : null);
+          seen.set(v.part, r && (r.kind === 'video' || (v.gif && r.kind === 'image')) ? r : null);
           if (r && r.hash && r.src) known.set(r.hash, r.src);
         }
         const r = seen.get(v.part);
-        if (r) videos.push({ page: v.page, src: r.src, x: v.x, y: v.y, w: v.w, h: v.h, duration: r.duration || 0, fps: r.fps || 0 });
+        if (r && v.gif) videos.push({ page: v.page, src: r.src, x: v.x, y: v.y, w: v.w, h: v.h, gif: true, crop: v.crop || null });
+        else if (r) videos.push({ page: v.page, src: r.src, x: v.x, y: v.y, w: v.w, h: v.h, duration: r.duration || 0, fps: r.fps || 0 });
       }
       return { pdf: pdf.src, videos };
     } catch (e) {

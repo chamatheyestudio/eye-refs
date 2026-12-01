@@ -612,6 +612,8 @@ body.ui-hidden #pins { display: none; }
 
 /* Videos that play right on their slide */
 .pdf-vids { position: absolute; pointer-events: none; }
+.slide-gif { position: absolute; overflow: hidden; pointer-events: none; }
+.slide-gif img { position: absolute; display: block; max-width: none; }
 .slide-vid { position: absolute; pointer-events: auto; overflow: hidden; background: #000; container-type: size; cursor: pointer; }
 .slide-vid video { width: 100%; height: 100%; object-fit: contain; display: block; }
 .sv-bar { position: absolute; left: 0; right: 0; bottom: 0; height: max(14px, 13cqh); display: flex; align-items: center; gap: 3cqw; padding: 0 3cqw; background: rgba(20, 20, 20, 0.72); color: #F4F3EE; font: 500 max(9px, 6.5cqh)/1 Inter, sans-serif; opacity: 1; transition: opacity 200ms; }

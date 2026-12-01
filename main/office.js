@@ -172,7 +172,8 @@ function relsOf(xml, from) {
 }
 const num = (a, k) => { const m = new RegExp(`\\b${k}="(-?\\d+)"`).exec(a); return m ? Number(m[1]) : 0; };
 
-// Every video in a PowerPoint: which slide, and where on it (as parts of the slide)
+// Every video and moving GIF in a PowerPoint: which slide, and where on it (as parts of the slide).
+// The pages are made as a PDF, which only holds a still frame, so these play on top.
 async function deckVideos(file) {
   if (extOf(file) !== 'pptx' && extOf(file) !== 'ppsx' && extOf(file) !== 'potx') return [];
   const z = await zipEntries(file);
@@ -198,7 +199,9 @@ async function deckVideos(file) {
         if (!close) {
           if (tag === 'p:grpSp') grp = { off: null, ext: null, choff: null, chext: null };
           else if (tag === 'p:grpSpPr') inGrpSpPr = true;
-          else if (tag === 'p:pic') pic = { media: null, link: null, off: null, ext: null };
+          else if (tag === 'p:pic') pic = { media: null, link: null, blip: null, crop: null, off: null, ext: null };
+          else if (pic && tag === 'a:blip') { const r = /\br:embed="([^"]+)"/.exec(attrs); if (r) pic.blip = r[1]; }
+          else if (pic && tag === 'a:srcRect') pic.crop = { l: num(attrs, 'l') / 1e5, t: num(attrs, 't') / 1e5, r: num(attrs, 'r') / 1e5, b: num(attrs, 'b') / 1e5 };
           else if (tag === 'p:spPr' && pic) inSpPr = true;
           else if (tag === 'a:xfrm') xf = true;
           else if (xf && tag === 'a:off') { const v = { x: num(attrs, 'x'), y: num(attrs, 'y') }; if (pic && inSpPr) pic.off = v; else if (grp && inGrpSpPr) grp.off = v; }
@@ -222,11 +225,15 @@ async function deckVideos(file) {
             grp = grp && { ...grp, open: true };
           } else if (tag === 'p:grpSp') { if (stack.length > 1) stack.pop(); grp = null; }
           else if (tag === 'p:pic' && pic) {
-            const rel = (pic.media && rels.get(pic.media)) || (pic.link && rels.get(pic.link));
+            let rel = (pic.media && rels.get(pic.media)) || (pic.link && rels.get(pic.link));
+            let gif = false;
+            if (!rel && pic.blip) { const b = rels.get(pic.blip); if (b && /\.gif$/i.test(b.target) && await moves(z, b.target)) { rel = b; gif = true; } }
             if (rel && !rel.external && z.entries.has(rel.target) && pic.off && pic.ext) {
               const t = tf();
               const x = t.ox + pic.off.x * t.sx, y = t.oy + pic.off.y * t.sy;
-              out.push({ page: i + 1, part: rel.target, x: x / W, y: y / H, w: (pic.ext.x * t.sx) / W, h: (pic.ext.y * t.sy) / H });
+              const one = { page: i + 1, part: rel.target, x: x / W, y: y / H, w: (pic.ext.x * t.sx) / W, h: (pic.ext.y * t.sy) / H };
+              if (gif) { one.gif = true; if (pic.crop && (pic.crop.l || pic.crop.t || pic.crop.r || pic.crop.b)) one.crop = pic.crop; }
+              out.push(one);
             }
             pic = null;
           }
@@ -235,6 +242,20 @@ async function deckVideos(file) {
     }
     return out;
   } finally { z.close(); }
+}
+
+// A GIF with more than one frame. Still GIFs are already right on the page.
+const movesCache = new WeakMap();
+async function moves(z, part) {
+  let c = movesCache.get(z);
+  if (!c) movesCache.set(z, (c = new Map()));
+  if (!c.has(part)) {
+    const buf = await z.read(part).catch(() => null);
+    let frames = 0;
+    if (buf) for (let i = 0; i < buf.length - 2 && frames < 2; i++) if (buf[i] === 0x21 && buf[i + 1] === 0xf9 && buf[i + 2] === 0x04) frames++;
+    c.set(part, frames > 1);
+  }
+  return c.get(part);
 }
 
 const MEDIA_DIRS = ['ppt/media/', 'word/media/', 'xl/media/', 'Data/', 'media/'];
