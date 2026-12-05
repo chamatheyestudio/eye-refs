@@ -146,6 +146,7 @@
     S.opacity = r.prefs.opacity || 1;
     S.startWith = r.prefs.startWith || 'new';
     S.notify = r.prefs.notify !== false;
+    B.setLiveText(r.prefs.liveText !== false);
     S.pins = r.prefs.pins || [];
     S.transparent = !!r.prefs.transparent;
     document.body.classList.toggle('see', S.transparent);
@@ -743,7 +744,6 @@
     return [
       { label: 'Draw', key: 'Mod+D', checked: drawing, onClick: () => B.setTool(drawing ? 'select' : 'pen'), disabled: !ed },
       { label: 'Text', key: 'T', checked: B.tool === 'text', onClick: () => B.setTool(B.tool === 'text' ? 'select' : 'text'), disabled: !ed },
-      { label: 'Select text in pictures', key: 'R', checked: B.tool === 'read', onClick: () => B.setTool(B.tool === 'read' ? 'select' : 'read') },
       { label: 'Arrange', sub: [
         { label: 'Arrange optimal', key: 'Mod+P', onClick: () => B.arrange(), disabled: !ed },
         '-',
@@ -918,6 +918,7 @@
       seg('Controls', [['auto', 'Auto hide'], ['shown', 'Always'], ['hidden', 'Hidden']], uiMode, (v) => setUi(v, true)),
       seg('Opens with', [['new', 'New board'], ['last', 'Last board']], S.startWith || 'new', async (v) => { const r = await api.setPrefs({ startWith: v }); S.startWith = r.startWith; drawSettings(); }),
       el('div', { class: 'set-row' }, el('span', { class: 'set-label', text: 'Opacity' }), opacityIn),
+      toggle('Select text in pictures', B.liveText, async () => { const r = await api.setPrefs({ liveText: !B.liveText }); B.setLiveText(r.liveText); drawSettings(); }),
       toggle('Notifications', S.notify !== false, async () => { const r = await api.setPrefs({ notify: S.notify === false }); S.notify = r.notify; drawSettings(); }),
       toggle('Always on top', S.alwaysOnTop, async () => { await toggleTop(); drawSettings(); }, 'Mod+Shift+A'),
       toggle('Grayscale canvas', B.grayCanvas, () => { B.setGrayCanvas(!B.grayCanvas); drawSettings(); }, 'Mod+Alt+G'),
@@ -1672,7 +1673,7 @@
 
   const SHORTCUTS = [
     ['Board', [['Pan', 'Alt + drag, or middle mouse'], ['Zoom', 'Scroll, or hold Z and drag'], ['Move window', 'Right mouse drag'], ['Menu', 'Right click'], ['Focus image', 'Space'], ['Focus canvas', 'Mod+Space'], ['Reset zoom', 'Mod+0'], ['Zoom in / out', 'Mod+=  /  Mod+-'], ['Next or previous image', '→  ←'], ['Video frame by frame', '→  ←  with a video selected'], ['Video a second at a time', 'Shift + →  ←'], ['Lock canvas', 'Mod+R'], ['Grayscale canvas', 'Mod+Alt+G'], ['Hide or show controls', 'Tab'], ['Select all', 'Mod+A']]],
-    ['Items', [['Crop', 'Hold C and drag'], ['Crop with handles', 'Mod+Alt+Shift+C'], ['Keep shape / square while cropping', 'Shift  /  Shift+Alt'], ['Pan cropping', 'Hold V and drag'], ['Zoom cropping', 'Shift+V and drag'], ['Pull videos and pictures out of a slide', 'Mod+E'], ['Pull out of the whole deck', 'Mod+Shift+E'], ['Reset cropping', 'Mod+Shift+C'], ['Select text in pictures, pages and videos', 'R'], ['Copy text from a picture, page or video', 'Mod+Alt+C'], ['Rotate', 'Mod + drag, or just outside a corner'], ['Rotate in 45° steps', 'Mod+Shift + drag'], ['Scale', 'Mod+Alt + drag'], ['Scale from the centre', 'Alt + corner'], ['Each from its own centre', 'Shift+Alt + corner'], ['Opacity', 'Mod+Alt+Shift + drag'], ['Move in a straight line', 'Shift + drag'], ['Move freely, without snapping', 'Hold Mod while dragging'], ['Snap to other pieces', 'Shift+Space + drag'], ['Flip', 'Alt+Shift+H  /  Alt+Shift+V'], ['Flip by dragging', 'Alt+Shift + drag'], ['Grayscale', 'Alt+G'], ['Toggle locked', 'Alt+L'], ['Reset transform', 'Mod+Shift+T'], ['Arrange optimal', 'Mod+P'], ['Align', 'Mod + arrows'], ['Normalize', 'Mod+Alt + arrows'], ['Send to front / back', '↑  ↓'], ['Note', 'Mod+N'], ['Copy / Cut / Paste', 'Mod+C  /  Mod+X  /  Mod+V'], ['Delete', 'Del'], ['Undo / Redo', 'Mod+Z  /  Mod+Shift+Z']]],
+    ['Items', [['Crop', 'Hold C and drag'], ['Crop with handles', 'Mod+Alt+Shift+C'], ['Keep shape / square while cropping', 'Shift  /  Shift+Alt'], ['Pan cropping', 'Hold V and drag'], ['Zoom cropping', 'Shift+V and drag'], ['Pull videos and pictures out of a slide', 'Mod+E'], ['Pull out of the whole deck', 'Mod+Shift+E'], ['Reset cropping', 'Mod+Shift+C'], ['Select text in a picture, page or paused video', 'Drag across the words'], ['Move a picture by its words', 'Click it once, then drag'], ['Copy text from a picture, page or video', 'Mod+Alt+C'], ['Rotate', 'Mod + drag, or just outside a corner'], ['Rotate in 45° steps', 'Mod+Shift + drag'], ['Scale', 'Mod+Alt + drag'], ['Scale from the centre', 'Alt + corner'], ['Each from its own centre', 'Shift+Alt + corner'], ['Opacity', 'Mod+Alt+Shift + drag'], ['Move in a straight line', 'Shift + drag'], ['Move freely, without snapping', 'Hold Mod while dragging'], ['Snap to other pieces', 'Shift+Space + drag'], ['Flip', 'Alt+Shift+H  /  Alt+Shift+V'], ['Flip by dragging', 'Alt+Shift + drag'], ['Grayscale', 'Alt+G'], ['Toggle locked', 'Alt+L'], ['Reset transform', 'Mod+Shift+T'], ['Arrange optimal', 'Mod+P'], ['Align', 'Mod + arrows'], ['Normalize', 'Mod+Alt + arrows'], ['Send to front / back', '↑  ↓'], ['Note', 'Mod+N'], ['Copy / Cut / Paste', 'Mod+C  /  Mod+X  /  Mod+V'], ['Delete', 'Del'], ['Undo / Redo', 'Mod+Z  /  Mod+Shift+Z']]],
     ['Draw', [['Draw', 'Mod+D'], ['Pen / Eraser', 'D  /  E'], ['Text', 'T'], ['Straight line', 'Hold Shift while drawing'], ['Line opacity', 'Pen bar, or right click a line'], ['Solid / Dotted / Arrow', '1  /  2  /  3'], ['Pen colour', 'Mod+T'], ['Stop drawing', 'Esc']]],
     ['Video', [['Play or pause', 'K'], ['Set start / end', 'I  /  O'], ['Step a frame', ',  .'], ['Grab frame', 'F'], ['Sound', 'M']]],
     ['Window', [['Always on top', 'Mod+Shift+A'], ['Transparent to mouse', 'Mod+T'], ['Opacity', 'Mod+Shift+-  /  Mod+Shift+='], ['Lock window', 'Mod+W'], ['Minimize / Maximize', 'Mod+M  /  Mod+F'], ['Close', 'Mod+Q']]],
@@ -1785,7 +1786,6 @@
     'D': () => { if (drawing()) B.setTool('pen'); },
     'E': () => { if (drawing()) B.setTool('eraser'); },
     'T': () => B.setTool(B.tool === 'text' ? 'select' : 'text'),
-    'R': () => B.setTool(B.tool === 'read' ? 'select' : 'read'),
     '1': () => { if (drawing()) penStyle('solid'); },
     '2': () => { if (drawing()) penStyle('dotted'); },
     '3': () => { if (drawing()) penStyle('arrow'); },

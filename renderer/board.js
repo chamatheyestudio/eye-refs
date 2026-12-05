@@ -355,8 +355,16 @@
     B.onChange('items');
   }
 
+  // Picked pieces move from anywhere, words included
+  let pickedNow = new Set();
+  function markPicked() {
+    for (const id of pickedNow) if (!B.sel.has(id)) { const n = B.els.get(id); if (n) n.classList.remove('picked'); }
+    for (const id of B.sel) { const n = B.els.get(id); if (n) n.classList.add('picked'); }
+    pickedNow = new Set(B.sel);
+  }
   function renderOverlay() {
     if (B.onSel) B.onSel();
+    markPicked();
     overlay.innerHTML = '';
     const ids = [...B.sel].filter((id) => B.items.get(id) && !B.items.get(id).deleted);
     // Crop mode ends when the picture is no longer the only thing selected
@@ -668,10 +676,31 @@
   // Windows would start its own scrolling on a middle press
   canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }, true);
 
+  const mod0 = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
   canvas.addEventListener('pointerdown', (e) => {
     if (!B.project) return;
     if (e.target.closest('.note-text[contenteditable]')) return;
-    if (B.tool === 'read' && e.button === 0 && e.target.closest('.ocr-layer')) { if (B.editingId) stopEditing(); return; }
+    // On a word in a picture: drag to select text, like any text. Hold Mod to move the picture instead.
+    const word = e.button === 0 && e.target.closest('.ocr-w');
+    const wordOf = word && word.closest('.item').dataset.id;
+    if (word && (B.tool === 'read' || (B.tool === 'select' && !B.sel.has(wordOf) && !mod0(e) && !e.altKey && !e.shiftKey && !B.held.size && !B.cropMode))) {
+      if (B.editingId) stopEditing();
+      if (B.tool === 'select') {
+        // A click that selects no words picks the picture, as usual; then it drags from anywhere
+        const x0 = e.clientX, y0 = e.clientY;
+        window.addEventListener('pointerup', (u) => setTimeout(() => {
+          const s = window.getSelection();
+          if ((!s || s.isCollapsed || !String(s).trim()) && Math.hypot(u.clientX - x0, u.clientY - y0) < 4 && B.items.get(wordOf)) {
+            if (s) s.removeAllRanges();
+            B.sel = new Set([wordOf]);
+            renderOverlay();
+          }
+        }, 0), { once: true });
+      }
+      return;
+    }
+    if (word) e.preventDefault();
+    if (selectedText()) window.getSelection().removeAllRanges();
     // A click that only finishes typing shouldn't start a new text box
     const wasTyping = !!B.editingId || Date.now() - lastStopAt < 400;
     if (B.editingId) stopEditing();
@@ -1987,7 +2016,7 @@
         const png = await canvasPng(c);
         const r = png ? await api.ocrWords(png) : null;
         wordCache.set(key, { cw: c.width, ch: c.height, lines: (r && r.lines) || [] });
-        if (B.tool === 'read') showWords(id);
+        if (wordsOn()) showWords(id);
       } catch (_) {
       } finally { reads.delete(id); if (node) node.classList.remove('reading'); }
     })();
@@ -2043,10 +2072,26 @@
     });
     ids.slice(0, 12).forEach((id) => readWords(id));
   }
+  // Words show with the normal cursor too (unless turned off in Settings), and with R
+  const wordsOn = () => B.tool === 'read' || (B.tool === 'select' && B.liveText);
+  // Rest the cursor on a picture for a moment and its words become selectable
+  let hoverT = null;
   function readHover(e) {
-    if (B.tool !== 'read' || e.buttons) return;
-    const id = itemAt(e.clientX, e.clientY);
-    if (id) readWords(id);
+    clearTimeout(hoverT);
+    if (!wordsOn() || e.buttons || B.gesture) return;
+    const x = e.clientX, y = e.clientY;
+    hoverT = setTimeout(() => {
+      if (!wordsOn() || B.gesture) return;
+      const id = itemAt(x, y);
+      const v = id && B.items.get(id) && B.items.get(id).type === 'video' && videoEl(id);
+      if (id && !(v && !v.paused)) readWords(id);
+    }, B.tool === 'read' ? 0 : 350);
+  }
+  function setLiveText(on) {
+    B.liveText = !!on;
+    canvas.classList.toggle('live-text', B.liveText && B.tool === 'select');
+    if (wordsOn()) for (const id of B.els.keys()) showWords(id);
+    else if (selectedText()) window.getSelection().removeAllRanges();
   }
   function selectedText() {
     const sel = window.getSelection();
@@ -3390,7 +3435,9 @@
     canvas.classList.toggle('tool-comment', t === 'comment');
     canvas.classList.toggle('tool-read', t === 'read');
     if (t === 'pen' || t === 'eraser' || t === 'text' || t === 'comment' || t === 'read') { if (B.editingId) stopEditing(); clearSel(); }
-    if (t === 'read') { for (const id of B.els.keys()) showWords(id); readInView(); }
+    canvas.classList.toggle('live-text', !!B.liveText && t === 'select');
+    if (t === 'read') readInView();
+    if (wordsOn()) for (const id of B.els.keys()) showWords(id);
     else { const s = window.getSelection(); if (s && selectedText()) s.removeAllRanges(); }
     B.onChange('tool');
   }
@@ -3417,7 +3464,7 @@
     copySelection, pasteInternal, pasteNative, pasteKey, deleteSelection, duplicate, toggleField, resetCrop, resetTransform, toggleCropMode, front, back,
     align, normalize, arrange, focusSelection, focusAll, focusStep, selectAll, clearSel, selIds,
     togglePlay, setInOut, toggleLoop, cycleSpeed, toggleMute, step, grabFrame, activeVideoId,
-    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, copyText, copySelectedText, selectedText, readInView, frameStep, setSnap, bbox,
+    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, copyText, copySelectedText, selectedText, readInView, setLiveText, frameStep, setSnap, bbox,
   });
   window.Board = B;
 })();

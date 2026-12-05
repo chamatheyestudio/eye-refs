@@ -82,8 +82,11 @@ body.see:hover #canvas::after { box-shadow: inset 0 0 0 1px rgba(215, 240, 74, 0
 #canvas.tool-text { cursor: text; }
 #canvas.tool-read { cursor: default; }
 #canvas.tool-read .item { cursor: text; }
-.ocr-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: none; z-index: 3; user-select: text; -webkit-user-select: text; cursor: text; }
-#canvas.tool-read .ocr-layer { display: block; mix-blend-mode: multiply; }
+.ocr-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: none; z-index: 3; user-select: text; -webkit-user-select: text; pointer-events: none; }
+#canvas.tool-read .ocr-layer, #canvas.live-text .ocr-layer { display: block; mix-blend-mode: multiply; }
+.ocr-w { pointer-events: auto; cursor: text; }
+#canvas.live-text .item.picked .ocr-layer { pointer-events: none; }
+#canvas.live-text .item.picked .ocr-w { pointer-events: none; }
 .ocr-line { position: absolute; left: 0; right: 0; line-height: 1; white-space: pre; font-family: sans-serif; font-weight: 400; letter-spacing: 0; word-spacing: 0; font-kerning: none; text-rendering: auto; }
 .ocr-w { position: absolute; top: 0; transform-origin: 0 0; color: transparent; white-space: pre; }
 .ocr-w::selection { background: #E2F38F; color: transparent; }
