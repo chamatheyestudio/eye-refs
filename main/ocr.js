@@ -43,6 +43,24 @@ function read(image) {
   return job;
 }
 
+// Every word with where it sits on the picture, line by line, for selecting with the cursor
+function words(image) {
+  const job = queue.then(async () => {
+    const w = await getWorker();
+    try {
+      const r = await w.recognize(Buffer.from(image), {}, { text: false, blocks: true });
+      const lines = [];
+      for (const b of r.data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
+        const ws = (l.words || []).filter((x) => x.text && x.text.trim() && x.confidence > 20).map((x) => ({ t: x.text, x0: x.bbox.x0, y0: x.bbox.y0, x1: x.bbox.x1, y1: x.bbox.y1 }));
+        if (ws.length) lines.push(ws);
+      }
+      return lines;
+    } finally { rest(); }
+  });
+  queue = job.catch(() => {});
+  return job;
+}
+
 function tidy(text) {
   return text
     .replace(/\r/g, '')
@@ -58,4 +76,4 @@ function stop() {
   if (w) w.terminate().catch(() => {});
 }
 
-module.exports = { read, tidy, stop };
+module.exports = { read, words, tidy, stop };

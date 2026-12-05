@@ -1233,6 +1233,11 @@ handle('ocr:read', async (png) => {
   try { return { text: await ocr.read(png) }; } catch (e) { return { error: "Couldn't read the text in that one." }; }
 });
 
+handle('ocr:words', async (png) => {
+  if (!png || !png.byteLength) return { lines: [] };
+  try { return { lines: await ocr.words(png) }; } catch (e) { return { error: "Couldn't read the text in that one." }; }
+});
+
 handle('media:open', async (projectId, src, original) => {
   if (!session || session.rec.id !== projectId) return { error: 'That board is closed.' };
   let file;

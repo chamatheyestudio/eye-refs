@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('eyerefs', {
   clipStash: call('clip:stash'),
   openMedia: call('media:open'),
   ocrRead: call('ocr:read'),
+  ocrWords: call('ocr:words'),
   docCan: call('doc:can'),
   docGet: call('doc:get'),
   seenVersion: call('app:seenVersion'),

@@ -48,6 +48,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clip = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect('copy all puts it on the clipboard', clip === read);
 
+  // Select text tool: drag across the words on the picture and copy them
+  const pos0 = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); return { x: it.x, y: it.y }; });
+  await win.keyboard.press('r');
+  await win.waitForSelector('.ocr-layer .ocr-w', { timeout: 30000, state: 'attached' });
+  const span = await win.evaluate(() => { const ws = [...document.querySelectorAll('.ocr-layer .ocr-w')]; const r = (n) => n.getBoundingClientRect(); const a = r(ws[0]), b = r(ws[3]); return { x0: a.left + 2, y: a.top + a.height / 2, x1: b.right - 2, n: ws.length, a: { l: a.left, t: a.top, w: a.width, h: a.height } }; });
+  await win.mouse.move(span.x0, span.y); await win.mouse.down();
+  await win.mouse.move(span.x1, span.y, { steps: 10 }); await win.mouse.up();
+  await sleep(150);
+  await win.screenshot({ path: `${OUT}/ocr-select.png` });
+  await win.keyboard.press('ControlOrMeta+C');
+  await sleep(300);
+  const picked = await app.evaluate(({ clipboard }) => clipboard.readText());
+  expect('select text tool: drag selects words and copies them', picked.trim() === 'Hello from Eye Refs', { picked, span });
+  const stayed = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); return { x: it.x, y: it.y }; });
+  expect('select text tool: selecting does not move the picture', stayed.x === pos0.x && stayed.y === pos0.y, stayed);
+  await win.keyboard.press('Escape');
+  await sleep(100);
+
   // Typed text: with the text tool still on, dragging it moves it
   await win.evaluate(() => Board.clearSel());
   await win.evaluate(() => Board.setTool('text'));

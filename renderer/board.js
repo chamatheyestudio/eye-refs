@@ -245,6 +245,8 @@
     node.style.transform = `translate(${it.x}px, ${it.y}px) rotate(${it.rot || 0}deg)`;
     const clip = node.querySelector('.clip');
     clip.style.transform = `scale(${it.flipX ? -1 : 1}, ${it.flipY ? -1 : 1})`;
+    const ocrL = node.querySelector(':scope > .ocr-layer');
+    if (ocrL) { if (ocrL.dataset.key !== readKey(it) || !canRead(it)) ocrL.remove(); else fitWords(node, it); }
     // "Slide 4": where a picture or video came from in a deck
     let tagEl = node.querySelector(':scope > .item-tag');
     if (it.tag && (it.type === 'image' || it.type === 'video')) {
@@ -669,6 +671,7 @@
   canvas.addEventListener('pointerdown', (e) => {
     if (!B.project) return;
     if (e.target.closest('.note-text[contenteditable]')) return;
+    if (B.tool === 'read' && e.button === 0 && e.target.closest('.ocr-layer')) { if (B.editingId) stopEditing(); return; }
     // A click that only finishes typing shouldn't start a new text box
     const wasTyping = !!B.editingId || Date.now() - lastStopAt < 400;
     if (B.editingId) stopEditing();
@@ -715,7 +718,7 @@
     }
     const hit = itemAt(e.clientX, e.clientY);
     // A locked canvas only stops moving pieces; drawing, typing and comments still work
-    const drawingTool = ['pen', 'eraser', 'text', 'comment'].includes(B.tool);
+    const drawingTool = ['pen', 'eraser', 'text', 'comment', 'read'].includes(B.tool);
     // Locked canvas: videos still play. A tap plays or pauses, a slide video's bar
     // still scrubs, and a drag still moves the view.
     let tap = null;
@@ -728,6 +731,11 @@
       if (!tap && B.lockedVideo) { B.lockedVideo = null; syncVideoBar(); }
     }
     if (B.tool === 'hand' || (B.lockedCanvas && !drawingTool) || (e.altKey && !mod && !e.shiftKey) || (B.held.has(' ') && !hit)) {
+      startGesture({ type: 'pan', v0: { ...B.view }, tap }, e); canvas.classList.add('panning'); return;
+    }
+    if (B.tool === 'read' && !B.held.has('z')) {
+      window.getSelection().removeAllRanges();
+      if (hit && canRead(B.items.get(hit))) { e.preventDefault(); readWords(hit); return; }
       startGesture({ type: 'pan', v0: { ...B.view }, tap }, e); canvas.classList.add('panning'); return;
     }
     if (B.tool === 'comment' && !B.held.has('z')) {
@@ -825,6 +833,7 @@
     renderOverlay();
   });
 
+  canvas.addEventListener('pointermove', readHover);
   canvas.addEventListener('pointermove', (e) => {
     const g = B.gesture;
     // The release can get lost (a menu opened, the window moved under the pointer):
@@ -1876,45 +1885,22 @@
   }
   async function textOf(it) {
     if (it.type === 'note') return String(it.text || '');
-    const c0 = it.crop || ZC;
-    if (it.type === 'image') {
-      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = mediaUrl(it.src); });
-      const W = img.naturalWidth, H = img.naturalHeight;
-      const sx = c0.l * W, sy = c0.t * H, sw = W * (1 - c0.l - c0.r), sh = H * (1 - c0.t - c0.b);
-      const { c, x } = sizedCanvas(sw, sh);
-      x.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
-      return ocrCanvas(c);
-    }
-    if (it.type === 'video') {
-      const v = videoEl(it.id);
-      if (!v || !v.videoWidth) return '';
-      const W = v.videoWidth, H = v.videoHeight;
-      const sx = c0.l * W, sy = c0.t * H, sw = W * (1 - c0.l - c0.r), sh = H * (1 - c0.t - c0.b);
-      const { c, x } = sizedCanvas(sw, sh);
-      x.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
-      return ocrCanvas(c);
-    }
     if (it.type === 'pdf') {
-      const doc = await pdfDoc(it.src);
-      const page = await doc.getPage(it.page || 1);
       // Real text on the page comes out exactly; a scanned page or a picture of text gets read
       let typed = '';
       try {
+        const doc = await pdfDoc(it.src);
+        const page = await doc.getPage(it.page || 1);
         const tc = await page.getTextContent();
         typed = tc.items.map((t) => (t.str || '') + (t.hasEOL ? '\n' : '')).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       } catch (_) {}
-      if (typed.replace(/\s/g, '').length >= 40) return typed;
-      const base = page.getViewport({ scale: 1 });
-      const vp = page.getViewport({ scale: Math.min(4, 3000 / Math.max(base.width, base.height)) });
-      const c = document.createElement('canvas');
-      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-      const x = c.getContext('2d');
-      x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
-      await page.render({ canvasContext: x, viewport: vp }).promise;
-      const read = await ocrCanvas(c);
+      if (typed.replace(/\s/g, '').length >= 40 && !(it.crop && (it.crop.l || it.crop.t || it.crop.r || it.crop.b))) return typed;
+      const c = await snapOf(it);
+      const read = c ? await ocrCanvas(c) : '';
       return read.replace(/\s/g, '').length > typed.replace(/\s/g, '').length ? read : typed;
     }
-    return '';
+    const c = await snapOf(it);
+    return c ? ocrCanvas(c) : '';
   }
   const READABLE = new Set(['image', 'video', 'pdf', 'note']);
   let reading = false;
@@ -1950,6 +1936,129 @@
         el('div', { class: 'actions' }, el('button', { class: 'btn ghost', text: 'Close', onclick: close }), copy),
       ];
     });
+  }
+
+  // ---------- select text right on a picture, page or video frame ----------
+  // What's showing of a piece, as a picture to read (the crop, a page, the frame on screen)
+  async function snapOf(it) {
+    const c0 = it.crop || ZC;
+    let src, W, H;
+    if (it.type === 'image') {
+      src = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = mediaUrl(it.src); });
+      W = src.naturalWidth; H = src.naturalHeight;
+    } else if (it.type === 'video') {
+      src = videoEl(it.id);
+      if (!src || !src.videoWidth) return null;
+      W = src.videoWidth; H = src.videoHeight;
+    } else if (it.type === 'pdf') {
+      const doc = await pdfDoc(it.src);
+      const page = await doc.getPage(it.page || 1);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(4, 3000 / Math.max(base.width, base.height)) });
+      src = document.createElement('canvas');
+      src.width = Math.round(vp.width); src.height = Math.round(vp.height);
+      const x = src.getContext('2d');
+      x.fillStyle = '#ffffff'; x.fillRect(0, 0, src.width, src.height);
+      await page.render({ canvasContext: x, viewport: vp }).promise;
+      W = src.width; H = src.height;
+    } else return null;
+    const sx = c0.l * W, sy = c0.t * H, sw = W * (1 - c0.l - c0.r), sh = H * (1 - c0.t - c0.b);
+    const { c, x } = sizedCanvas(sw, sh);
+    x.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c;
+  }
+  const READS = new Set(['image', 'video', 'pdf']);
+  const readKey = (it) => [it.src, it.page || 1, JSON.stringify(it.crop || ZC), it.type === 'video' ? Math.round((videoEl(it.id) || {}).currentTime * 10 || 0) : ''].join('|');
+  const wordCache = new Map(); // key -> { cw, ch, lines }
+  const reads = new Map(); // id -> promise
+  function canRead(it) { return it && READS.has(it.type) && !it.deleted && !it.flipX && !it.flipY && !it.missing; }
+  function readWords(id) {
+    const it = B.items.get(id);
+    if (!canRead(it)) return null;
+    const key = readKey(it);
+    if (wordCache.has(key)) { showWords(id); return Promise.resolve(); }
+    if (reads.has(id)) return reads.get(id);
+    const node = B.els.get(id);
+    if (node) node.classList.add('reading');
+    const p = (async () => {
+      try {
+        const c = await snapOf(it);
+        if (!c) return;
+        const png = await canvasPng(c);
+        const r = png ? await api.ocrWords(png) : null;
+        wordCache.set(key, { cw: c.width, ch: c.height, lines: (r && r.lines) || [] });
+        if (B.tool === 'read') showWords(id);
+      } catch (_) {
+      } finally { reads.delete(id); if (node) node.classList.remove('reading'); }
+    })();
+    reads.set(id, p);
+    return p;
+  }
+  // Invisible words laid over the picture, where the real ones are, so the cursor selects them
+  function showWords(id) {
+    const it = B.items.get(id), node = B.els.get(id);
+    if (!it || !node) return;
+    const key = readKey(it), got = wordCache.get(key);
+    let L = node.querySelector(':scope > .ocr-layer');
+    if (L && L.dataset.key === key) { fitWords(node, it); return; }
+    if (L) L.remove();
+    if (!got || !got.lines.length) return;
+    L = el('div', { class: 'ocr-layer' });
+    L.dataset.key = key; L.dataset.cw = got.cw; L.dataset.ch = got.ch;
+    L.style.width = got.cw + 'px'; L.style.height = got.ch + 'px';
+    for (const line of got.lines) {
+      const top = Math.min(...line.map((w) => w.y0)), bottom = Math.max(...line.map((w) => w.y1));
+      const h = Math.max(4, bottom - top), fs = h * 0.92;
+      const row = el('div', { class: 'ocr-line', style: `top:${top}px;height:${h}px;font-size:${fs}px` });
+      line.forEach((w, i) => {
+        const last = i === line.length - 1;
+        const text = last ? w.t : w.t + ' ';
+        // Up to the next word, so a drag across a line has no gaps
+        const span = Math.max(2, (last ? w.x1 : line[i + 1].x0) - w.x0);
+        const sp = el('span', { class: 'ocr-w', text, style: `left:${w.x0}px` });
+        sp.dataset.span = span;
+        row.append(sp);
+      });
+      L.append(row);
+    }
+    node.append(L);
+    // Stretch each word to the width it has on the picture, measured as laid out
+    for (const sp of L.querySelectorAll('.ocr-w')) sp.style.transform = `scaleX(${+sp.dataset.span / Math.max(1, sp.offsetWidth)})`;
+    fitWords(node, it);
+  }
+  function fitWords(node, it) {
+    const L = node.querySelector(':scope > .ocr-layer');
+    if (!L) return;
+    const d = dims(it);
+    L.style.transform = `scale(${d.w / +L.dataset.cw}, ${d.h / +L.dataset.ch})`;
+  }
+  // Read what's in view when the tool comes on; anything else when the cursor reaches it
+  function readInView() {
+    const r = canvas.getBoundingClientRect();
+    const ids = [...B.els.keys()].filter((id) => {
+      const it = B.items.get(id);
+      if (!canRead(it)) return false;
+      const b = B.els.get(id).getBoundingClientRect();
+      return b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom && b.width > 40;
+    });
+    ids.slice(0, 12).forEach((id) => readWords(id));
+  }
+  function readHover(e) {
+    if (B.tool !== 'read' || e.buttons) return;
+    const id = itemAt(e.clientX, e.clientY);
+    if (id) readWords(id);
+  }
+  function selectedText() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.anchorNode) return '';
+    const a = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    return a && a.closest && a.closest('.ocr-layer') ? String(sel).replace(/[ \t]+\n/g, '\n') : '';
+  }
+  function copySelectedText() {
+    const t = selectedText();
+    if (!t) return false;
+    navigator.clipboard.writeText(t).then(() => toast('Text copied.'), () => toast("Couldn't copy that.", true));
+    return true;
   }
 
   // ---------- file cards: anything else, opening in its own app ----------
@@ -3279,7 +3388,10 @@
     canvas.classList.toggle('tool-eraser', t === 'eraser');
     canvas.classList.toggle('tool-text', t === 'text');
     canvas.classList.toggle('tool-comment', t === 'comment');
-    if (t === 'pen' || t === 'eraser' || t === 'text' || t === 'comment') { if (B.editingId) stopEditing(); clearSel(); }
+    canvas.classList.toggle('tool-read', t === 'read');
+    if (t === 'pen' || t === 'eraser' || t === 'text' || t === 'comment' || t === 'read') { if (B.editingId) stopEditing(); clearSel(); }
+    if (t === 'read') { for (const id of B.els.keys()) showWords(id); readInView(); }
+    else { const s = window.getSelection(); if (s && selectedText()) s.removeAllRanges(); }
     B.onChange('tool');
   }
   function setGrid(on) { B.grid = on; canvas.classList.toggle('grid', on); }
@@ -3305,7 +3417,7 @@
     copySelection, pasteInternal, pasteNative, pasteKey, deleteSelection, duplicate, toggleField, resetCrop, resetTransform, toggleCropMode, front, back,
     align, normalize, arrange, focusSelection, focusAll, focusStep, selectAll, clearSel, selIds,
     togglePlay, setInOut, toggleLoop, cycleSpeed, toggleMute, step, grabFrame, activeVideoId,
-    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, copyText, frameStep, setSnap, bbox,
+    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, copyText, copySelectedText, selectedText, readInView, frameStep, setSnap, bbox,
   });
   window.Board = B;
 })();
