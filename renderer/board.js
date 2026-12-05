@@ -1,6 +1,6 @@
 // The canvas: items, selection, gestures, video playback, undo.
 (function () {
-  const { $, el, toast, openMenu, IS_MAC, fmtTime, modalOpen, menuOpen, initials } = window.UI;
+  const { $, el, toast, openMenu, openModal, IS_MAC, fmtTime, modalOpen, menuOpen, initials } = window.UI;
   const api = window.eyerefs;
   const ZC = { l: 0, t: 0, r: 0, b: 0 };
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -743,8 +743,13 @@
       e.preventDefault();
       const id = itemAt(e.clientX, e.clientY);
       const it = id && B.items.get(id);
-      if (it && it.plain) editNote(id);
-      else if (wasTyping) return; else addText(toWorld(e.clientX, e.clientY));
+      if (it && it.plain) {
+        // Drag it to move it; a click without moving types in it
+        B.sel = new Set([id]);
+        const movable = it.locked ? [] : [id];
+        startGesture({ type: 'move', hit: id, ids: movable, typeOnTap: id, start: movable.map((m) => ({ id: m, x: B.items.get(m).x, y: B.items.get(m).y })), before: snapshot(movable, ['x', 'y']) }, e);
+        renderOverlay();
+      } else if (wasTyping) return; else addText(toWorld(e.clientX, e.clientY));
       return;
     }
     if (B.tool === 'eraser' && !B.held.has('z')) {
@@ -1258,6 +1263,7 @@
         break;
       case 'move':
         if (!g.moved && g.vid) toggleSlideVideo(g.vid);
+        if (!g.moved && g.typeOnTap && B.items.get(g.typeOnTap)) { editNote(g.typeOnTap); break; }
         if (g.moved && g.ids.length) commit(g.ids.map((id) => ({ id, fields: { x: B.items.get(id).x, y: B.items.get(id).y } })), g.before);
         else if (!g.moved && !e.shiftKey && B.sel.size > 1) { B.sel = new Set([g.hit]); renderOverlay(); }
         break;
@@ -1847,6 +1853,103 @@
   function clearTags(ids) {
     const withTag = ids.filter((i) => B.items.get(i) && B.items.get(i).tag);
     if (withTag.length) commit(withTag.map((i) => ({ id: i, fields: { tag: null } })));
+  }
+
+  // ---------- copy text out of pictures, pages and video frames ----------
+  const canvasPng = (c) => new Promise((res) => c.toBlob((b) => (b ? b.arrayBuffer().then((a) => res(new Uint8Array(a))) : res(null)), 'image/png'));
+  // Small pictures read better a little bigger
+  function sizedCanvas(w, h) {
+    const k = Math.min(3, Math.max(1, 1600 / Math.max(1, Math.min(w, h) * 1.6)), 6000 / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const x = c.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
+    x.imageSmoothingQuality = 'high';
+    return { c, x, k };
+  }
+  async function ocrCanvas(c) {
+    const png = await canvasPng(c);
+    if (!png) return '';
+    const r = await api.ocrRead(png);
+    if (r && r.error) throw new Error(r.error);
+    return (r && r.text) || '';
+  }
+  async function textOf(it) {
+    if (it.type === 'note') return String(it.text || '');
+    const c0 = it.crop || ZC;
+    if (it.type === 'image') {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = mediaUrl(it.src); });
+      const W = img.naturalWidth, H = img.naturalHeight;
+      const sx = c0.l * W, sy = c0.t * H, sw = W * (1 - c0.l - c0.r), sh = H * (1 - c0.t - c0.b);
+      const { c, x } = sizedCanvas(sw, sh);
+      x.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      return ocrCanvas(c);
+    }
+    if (it.type === 'video') {
+      const v = videoEl(it.id);
+      if (!v || !v.videoWidth) return '';
+      const W = v.videoWidth, H = v.videoHeight;
+      const sx = c0.l * W, sy = c0.t * H, sw = W * (1 - c0.l - c0.r), sh = H * (1 - c0.t - c0.b);
+      const { c, x } = sizedCanvas(sw, sh);
+      x.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      return ocrCanvas(c);
+    }
+    if (it.type === 'pdf') {
+      const doc = await pdfDoc(it.src);
+      const page = await doc.getPage(it.page || 1);
+      // Real text on the page comes out exactly; a scanned page or a picture of text gets read
+      let typed = '';
+      try {
+        const tc = await page.getTextContent();
+        typed = tc.items.map((t) => (t.str || '') + (t.hasEOL ? '\n' : '')).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      } catch (_) {}
+      if (typed.replace(/\s/g, '').length >= 40) return typed;
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(4, 3000 / Math.max(base.width, base.height)) });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const x = c.getContext('2d');
+      x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: x, viewport: vp }).promise;
+      const read = await ocrCanvas(c);
+      return read.replace(/\s/g, '').length > typed.replace(/\s/g, '').length ? read : typed;
+    }
+    return '';
+  }
+  const READABLE = new Set(['image', 'video', 'pdf', 'note']);
+  let reading = false;
+  async function copyText(ids) {
+    ids = (ids || selIds()).filter((i) => B.items.get(i) && READABLE.has(B.items.get(i).type));
+    if (!ids.length) { toast('Select a picture, page or video to copy its text.'); return; }
+    if (reading) return;
+    reading = true;
+    // Top to bottom, left to right, the way you'd read the board
+    ids.sort((a, b) => { const A = B.items.get(a), Bi = B.items.get(b); return Math.abs(A.y - Bi.y) > 40 ? A.y - Bi.y : A.x - Bi.x; });
+    const slow = setTimeout(() => toast('Reading the text'), 350);
+    const parts = [];
+    let failed = 0;
+    for (const id of ids) {
+      try { const t = (await textOf(B.items.get(id))).trim(); if (t) parts.push(t); } catch (_) { failed++; }
+    }
+    clearTimeout(slow);
+    reading = false;
+    const text = parts.join('\n\n');
+    if (!text) { toast(failed ? "Couldn't read the text in that one." : 'No text found in that one.', !!failed); return; }
+    showText(text);
+  }
+  function showText(text) {
+    openModal((close) => {
+      const area = el('textarea', { class: 'ocr-text', spellcheck: 'false' });
+      area.value = text;
+      const copy = el('button', { class: 'btn', text: 'Copy all', onclick: () => { navigator.clipboard.writeText(area.value).then(() => { close(); toast('Text copied.'); }, () => toast("Couldn't copy that.", true)); } });
+      setTimeout(() => { area.focus(); area.setSelectionRange(0, 0); area.scrollTop = 0; }, 0);
+      return [
+        el('h2', { text: 'Text found' }),
+        el('p', { class: 'ocr-hint', text: 'Select any part and copy it, or copy it all. You can fix a word here before you copy.' }),
+        area,
+        el('div', { class: 'actions' }, el('button', { class: 'btn ghost', text: 'Close', onclick: close }), copy),
+      ];
+    });
   }
 
   // ---------- file cards: anything else, opening in its own app ----------
@@ -3076,6 +3179,7 @@
       items.push({ label: 'Opacity', sub: PEN_OPACITY.map((o) => ({ label: Math.round(o * 100) + ' percent', checked: Math.abs(cur - o) < 0.01, disabled: !ed, onClick: () => commit(fadeable.map((id) => ({ id, fields: { op: o } }))) })) });
     }
     if (one && one.type === 'note') items.push({ label: 'Edit note', key: 'Enter', onClick: () => editNote(one.id), disabled: !ed });
+    if (ids.some((i) => B.items.get(i) && ['image', 'video', 'pdf'].includes(B.items.get(i).type))) items.push({ label: 'Copy text', key: 'Mod+Alt+C', onClick: () => copyText(ids) });
     if (ids.length) {
       items.push(
         { label: 'Image', sub: [
@@ -3201,7 +3305,7 @@
     copySelection, pasteInternal, pasteNative, pasteKey, deleteSelection, duplicate, toggleField, resetCrop, resetTransform, toggleCropMode, front, back,
     align, normalize, arrange, focusSelection, focusAll, focusStep, selectAll, clearSel, selIds,
     togglePlay, setInOut, toggleLoop, cycleSpeed, toggleMute, step, grabFrame, activeVideoId,
-    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, frameStep, setSnap, bbox,
+    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, copyText, frameStep, setSnap, bbox,
   });
   window.Board = B;
 })();

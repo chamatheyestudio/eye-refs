@@ -8,6 +8,7 @@ const { mergeFiles } = require('../shared/merge');
 const lib = require('./library');
 const media = require('./media');
 const office = require('./office');
+const ocr = require('./ocr');
 const pluck = require('./pluck');
 const { Session } = require('./session');
 const { Cloud } = require('./cloud');
@@ -1226,6 +1227,12 @@ handle('pluck:installed', () => pluck.installed());
 // Media as bytes for an export (a video gives the frame showing now)
 // A file card opens in its own app. Anything that could run code is only shown
 // in its folder, so a shared board can never start a program on this computer.
+// The words in a picture, read on this computer
+handle('ocr:read', async (png) => {
+  if (!png || !png.byteLength) return { error: 'Nothing to read.' };
+  try { return { text: await ocr.read(png) }; } catch (e) { return { error: "Couldn't read the text in that one." }; }
+});
+
 handle('media:open', async (projectId, src, original) => {
   if (!session || session.rec.id !== projectId) return { error: 'That board is closed.' };
   let file;
@@ -1487,5 +1494,5 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); ocr.stop(); });
 app.on('window-all-closed', () => app.quit());

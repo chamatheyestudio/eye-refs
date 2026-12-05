@@ -12,8 +12,10 @@
     "dist:win": "electron-builder --win"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
     "electron-updater": "6.6.2",
     "ffmpeg-static": "5.2.0",
+    "tesseract.js": "6.0.1",
     "yauzl": "^3.2.0",
     "yazl": "^2.5.1"
   },
@@ -33,10 +35,24 @@
       "main/**",
       "shared/**",
       "renderer/**",
-      "package.json"
+      "package.json",
+      "!node_modules/@tesseract.js-data/eng/4.0.0/**"
     ],
     "asarUnpack": [
-      "node_modules/ffmpeg-static/**"
+      "node_modules/ffmpeg-static/**",
+      "node_modules/tesseract.js/**",
+      "node_modules/tesseract.js-core/**",
+      "node_modules/@tesseract.js-data/eng/4.0.0_best_int/**",
+      "node_modules/wasm-feature-detect/**",
+      "node_modules/regenerator-runtime/**",
+      "node_modules/bmp-js/**",
+      "node_modules/is-url/**",
+      "node_modules/zlibjs/**",
+      "node_modules/idb-keyval/**",
+      "node_modules/node-fetch/**",
+      "node_modules/whatwg-url/**",
+      "node_modules/tr46/**",
+      "node_modules/webidl-conversions/**"
     ],
     "fileAssociations": [
       {

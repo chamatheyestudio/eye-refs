@@ -1,0 +1,81 @@
+// Copy text out of a picture, and moving typed text with the text tool.
+// xvfb-run -s "-screen 0 1440x900x24" node test/ocr-text.js
+const { _electron: electron } = require('playwright');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { createGas } = require('./gas-shim');
+
+const OUT = process.env.SHOTS || path.join(os.tmpdir(), 'shots');
+fs.mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eyerefs-ocr-'));
+  const gas = createGas(path.join(tmp, 'drive'), 'chamath@eyestudio.ae');
+  const srv = await gas.listen();
+  const codeFor = (email) => /code is (\d{6})/.exec([...gas.mail].reverse().find((m) => m.to === email).body)[1];
+  const app = await electron.launch({
+    executablePath: require('electron'),
+    args: [path.join(__dirname, '..'), '--no-sandbox'],
+    env: { ...process.env, EYEREFS_SERVER: srv.url, EYEREFS_ROOT: path.join(tmp, 'Documents', 'Eye Refs'), XDG_CONFIG_HOME: path.join(tmp, 'cfg'), EYEREFS_DATA: path.join(tmp, 'cfg', 'Eye Refs') },
+  });
+  const win = await app.firstWindow();
+  const errors = [];
+  const expect = (name, ok, detail) => { if (!ok) errors.push(`check failed: ${name}`); console.log('check', name, !!ok, detail !== undefined ? JSON.stringify(detail) : ''); };
+  win.on('pageerror', (e) => { errors.push('pageerror: ' + e.message); console.log('PAGEERROR', e.message); });
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(1440, 900); w.setPosition(0, 0); });
+  await win.waitForSelector('#siEmail');
+  await win.fill('#siEmail', 'chamath');
+  await win.click('text=Send me a code');
+  await win.waitForSelector('#siCode');
+  await win.fill('#siCode', codeFor('chamath@eyestudio.ae'));
+  await win.click('#screen >> text=Sign in');
+  await win.waitForSelector('#title:not([hidden])');
+  await win.evaluate(() => Board.setSnap(false));
+
+  // A picture with words on it
+  await win.evaluate(async (src) => { await Board.addPaths([src], { x: 0, y: 0 }); Board.focusAll(); }, path.join(__dirname, 'fixtures', 'words.png'));
+  await sleep(800);
+  await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); Board.sel = new Set([it.id]); });
+  await win.keyboard.press('ControlOrMeta+Alt+C');
+  await win.waitForSelector('.ocr-text', { timeout: 30000 });
+  const read = await win.evaluate(() => document.querySelector('.ocr-text').value);
+  await win.screenshot({ path: `${OUT}/ocr-modal.png` });
+  expect('reads the words in a picture', /Hello from Eye Refs/.test(read) && /Copy this line too/.test(read), read);
+  await win.click('text=Copy all');
+  await sleep(300);
+  const clip = await app.evaluate(({ clipboard }) => clipboard.readText());
+  expect('copy all puts it on the clipboard', clip === read);
+
+  // Typed text: with the text tool still on, dragging it moves it
+  await win.evaluate(() => Board.clearSel());
+  await win.evaluate(() => Board.setTool('text'));
+  await win.mouse.click(300, 760);
+  await win.keyboard.type('Move me around');
+  await win.keyboard.press('Escape');
+  await sleep(200);
+  const box = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.plain && !i.deleted); const r = Board.els.get(it.id).getBoundingClientRect(); return { id: it.id, x: it.x, y: it.y, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; });
+  await win.mouse.move(box.cx, box.cy); await win.mouse.down();
+  await win.mouse.move(box.cx + 120, box.cy - 60, { steps: 8 }); await win.mouse.up();
+  await sleep(200);
+  const moved = await win.evaluate((id) => { const it = Board.items.get(id); return { x: it.x, y: it.y, editing: Board.editingId, sel: String(window.getSelection()) }; }, box.id);
+  expect('text tool: dragging typed text moves it', moved.x > box.x + 20 && moved.y < box.y - 10 && !moved.editing && !moved.sel, moved);
+  // A click without moving still types in it
+  await win.mouse.click(box.cx + 120, box.cy - 60);
+  await sleep(200);
+  expect('text tool: a click types in it', await win.evaluate((id) => Board.editingId === id, box.id));
+  await win.keyboard.press('Escape');
+  // Select tool: dragging the middle of the text moves it, no highlighted words
+  await win.evaluate(() => Board.setTool('select'));
+  const b2 = await win.evaluate((id) => { const it = Board.items.get(id); const r = Board.els.get(id).getBoundingClientRect(); return { x: it.x, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; }, box.id);
+  await win.mouse.move(b2.cx, b2.cy); await win.mouse.down();
+  await win.mouse.move(b2.cx - 150, b2.cy, { steps: 8 }); await win.mouse.up();
+  const m2 = await win.evaluate((id) => ({ x: Board.items.get(id).x, sel: String(window.getSelection()) }), box.id);
+  expect('select tool: dragging typed text moves it', m2.x < b2.x - 20 && !m2.sel, m2);
+  await win.screenshot({ path: `${OUT}/ocr-text-moved.png` });
+
+  srv.close();
+  console.log(errors.length ? 'FAILED\n' + errors.join('\n') : 'ALL OK');
+  process.exit(errors.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
