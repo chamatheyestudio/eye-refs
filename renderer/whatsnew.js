@@ -2,6 +2,14 @@
 // Newest first. Plain words, one line each.
 window.WHATS_NEW = [
   {
+    version: '1.0.41',
+    items: [
+      'Double click a picture to select its text, like Live Text. Drag across the words and copy. Esc or a click off the picture ends it.',
+      'Double clicking a PDF or slide page makes its text selectable too.',
+      'Copied lines keep their line breaks, and Delete never removes the picture while words are selected.',
+    ],
+  },
+  {
     version: '1.0.40',
     items: [
       'Point at text in any picture, slide or PDF page, drag across it and copy it. Eye Refs reads the text as soon as a picture is on the board.',
