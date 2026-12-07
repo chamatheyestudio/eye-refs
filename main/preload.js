@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld('eyerefs', {
   importBytes: call('media:importBytes'),
   importUrl: call('media:importUrl'),
   readClipboard: call('clipboard:read'),
+  writeText: call('clipboard:text'),
   grabFrame: call('media:grabFrame'),
   mediaState: call('media:state'),
   openImagesDialog: call('dialog:openImages'),

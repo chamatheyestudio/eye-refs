@@ -1956,7 +1956,7 @@
     openModal((close) => {
       const area = el('textarea', { class: 'ocr-text', spellcheck: 'false' });
       area.value = text;
-      const copy = el('button', { class: 'btn', text: 'Copy all', onclick: () => { navigator.clipboard.writeText(area.value).then(() => { close(); toast('Text copied.'); }, () => toast("Couldn't copy that.", true)); } });
+      const copy = el('button', { class: 'btn', text: 'Copy all', onclick: () => { api.writeText(area.value).then(() => { close(); toast('Text copied.'); }, () => toast("Couldn't copy that.", true)); } });
       setTimeout(() => { area.focus(); area.setSelectionRange(0, 0); area.scrollTop = 0; }, 0);
       return [
         el('h2', { text: 'Text found' }),
@@ -2103,7 +2103,7 @@
   function copySelectedText() {
     const t = selectedText();
     if (!t) return false;
-    navigator.clipboard.writeText(t).then(() => toast('Text copied.'), () => toast("Couldn't copy that.", true));
+    api.writeText(t).then(() => toast('Text copied.'), () => toast("Couldn't copy that.", true));
     return true;
   }
 

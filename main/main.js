@@ -1142,6 +1142,7 @@ handle('clip:stash', async (projectId, srcs) => {
 
 // What the system clipboard holds, for pastes the page itself can't see:
 // pictures copied in Keynote, Figma, Photoshop, screenshots, files copied in Finder.
+handle('clipboard:text', (text) => { clipboard.writeText(String(text || '')); return true; });
 handle('clipboard:read', async () => {
   const out = { text: clipboard.readText() || '', html: clipboard.readHTML() || '', png: null, files: [] };
   try {
