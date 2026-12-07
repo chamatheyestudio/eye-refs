@@ -65,6 +65,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   expect('double click, then drag across words selects and copies them', picked.trim() === 'Hello from Eye Refs', { picked });
   const stayed = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); return { x: it.x, y: it.y }; });
   expect('selecting words does not move the picture', stayed.x === pos0.x && stayed.y === pos0.y, stayed);
+  // Loopholes: Delete with words selected keeps the picture; right click offers Copy text; Mod+A selects all its words
+  const n0 = await win.evaluate(() => Board.live().length);
+  await win.keyboard.press('Backspace');
+  await sleep(150);
+  expect('delete keys with words selected keep the picture', (await win.evaluate(() => Board.live().length)) === n0);
+  await win.mouse.click(span.x0 + 20, span.y, { button: 'right' });
+  await sleep(200);
+  const menu = await win.evaluate(() => [...document.querySelectorAll('#menu button')].map((b) => b.textContent));
+  expect('right click on selected words offers Copy text first', /^Copy text/.test(menu[0] || ''), menu.slice(0, 3));
+  await win.keyboard.press('Escape');
+  await sleep(100);
+  await win.evaluate(() => { if (!Board.textItem) { const it = [...Board.items.values()].find((i) => i.type === 'image'); Board.enterText(it.id); } });
+  await win.waitForSelector('.item.text-mode .ocr-w', { timeout: 10000 });
+  await win.keyboard.press('ControlOrMeta+A');
+  await sleep(100);
+  const all = await win.evaluate(() => ({ text: Board.selectedText(), sel: Board.selIds().length, total: Board.live().length }));
+  expect('Mod+A in text mode selects all its words, not all pieces', /Hello from Eye Refs\s*\n\s*Copy this line too 2026/.test(all.text), all);
+  // Holding C to crop on the words still crops, rather than selecting text
+  const crop0 = await win.evaluate(() => JSON.stringify([...Board.items.values()].find((i) => i.type === 'image').crop || null));
+  await win.keyboard.down('c');
+  await win.mouse.move(span.x0 + 5, span.y); await win.mouse.down();
+  await win.mouse.move(span.x0 + 80, span.y + 30, { steps: 6 }); await win.mouse.up();
+  await win.keyboard.up('c');
+  await sleep(300);
+  const crop1 = await win.evaluate(() => ({ crop: JSON.stringify([...Board.items.values()].find((i) => i.type === 'image').crop || null), text: String(window.getSelection()) }));
+  expect('holding C on the words crops, not selects', crop1.crop !== crop0, { crop0, crop1 });
+  await win.keyboard.press('ControlOrMeta+Z');
+  await sleep(400);
+  expect('after a crop change the words are read again for what shows', await win.evaluate(() => !Board.textItem || !!document.querySelector('.item.text-mode .ocr-w')));
   // Esc leaves text mode, and then the picture drags from its words again
   await win.keyboard.press('Escape');
   await sleep(100);

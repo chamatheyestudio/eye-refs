@@ -247,6 +247,9 @@
     clip.style.transform = `scale(${it.flipX ? -1 : 1}, ${it.flipY ? -1 : 1})`;
     const ocrL = node.querySelector(':scope > .ocr-layer');
     if (ocrL) { if (ocrL.dataset.key !== readKey(it) || !canRead(it)) ocrL.remove(); else fitWords(node, it); }
+    if (B.textItem === it.id && !node.querySelector(':scope > .ocr-layer') && !reads.has(it.id)) {
+      if (!canRead(it)) leaveText(); else readWords(it.id).then(() => { if (B.textItem === it.id) showWords(it.id); });
+    }
     // "Slide 4": where a picture or video came from in a deck
     let tagEl = node.querySelector(':scope > .item-tag');
     if (it.tag && (it.type === 'image' || it.type === 'video')) {
@@ -348,6 +351,7 @@
         node.remove();
         B.els.delete(id);
         B.sel.delete(id);
+        if (B.textItem === id) B.textItem = null;
       }
     }
     renderOverlay();
@@ -684,9 +688,9 @@
     const word = e.button === 0 && e.target.closest('.ocr-w');
     // In a picture's text mode (double click it), the cursor selects its words like any text
     const wordOf = word && word.closest('.item').dataset.id;
-    if (word && (B.tool === 'read' || wordOf === B.textItem)) { if (B.editingId) stopEditing(); return; }
+    if (word && (B.tool === 'read' || (wordOf === B.textItem && !mod0(e) && !e.altKey && !B.held.size && !B.cropMode))) { if (B.editingId) stopEditing(); return; }
     if (word) e.preventDefault();
-    if (selectedText()) window.getSelection().removeAllRanges();
+    if (e.button === 0 && selectedText()) window.getSelection().removeAllRanges();
     // Pressing anywhere off the picture leaves its text mode
     if (B.textItem && itemAt(e.clientX, e.clientY) !== B.textItem) leaveText();
     // A click that only finishes typing shouldn't start a new text box
@@ -1333,11 +1337,11 @@
     const id = itemAt(e.clientX, e.clientY);
     const it = id && B.items.get(id);
     if (it && it.type === 'note') editNote(id);
-    else if (it && it.type === 'image' && !B.lockedCanvas) enterText(id);
+    else if (it && it.type === 'image' && B.tool === 'select') enterText(id);
     else if (it && it.type === 'video' && !B.lockedCanvas) togglePlay(id);
     // Decks, PDFs and files stay on the board: double click brings them up to fill the view.
     // Opening in another app is only ever from the right click menu.
-    else if (it && (it.type === 'file' || it.type === 'pdf')) { B.sel = new Set([id]); focusSelection(); renderOverlay(); if (it.type === 'pdf') enterText(id, true); }
+    else if (it && (it.type === 'file' || it.type === 'pdf')) { B.sel = new Set([id]); focusSelection(); renderOverlay(); if (it.type === 'pdf' && B.tool === 'select') enterText(id, true); }
   });
 
   // Mouse wheel zooms like PureRef; trackpad two finger scroll pans, pinch zooms.
@@ -2098,6 +2102,7 @@
   const wordsOn = (id) => B.tool === 'read' || (id !== undefined && id === B.textItem);
   async function enterText(id, quiet) {
     const it = B.items.get(id);
+    if (it && (it.flipX || it.flipY) && !quiet) { toast('Flip it back to select its text.'); return; }
     if (!canRead(it)) return;
     if (B.textItem && B.textItem !== id) leaveText();
     const v = it.type === 'video' && videoEl(id);
@@ -2110,7 +2115,12 @@
     clearTimeout(slow);
     if (B.textItem !== id) return;
     const got = wordCache.get(readKey(B.items.get(id) || it));
-    if (!got || !got.lines.length) { leaveText(); if (!quiet) toast('No text found in this one.'); return; }
+    if (!got || !got.lines.length) {
+      const failed = readFailed.has(readKey(B.items.get(id) || it));
+      leaveText();
+      if (!quiet) toast(failed ? "Couldn't read the text in this one." : 'No text found in this one.', failed);
+      return;
+    }
     showWords(id);
   }
   function leaveText() {
@@ -2133,11 +2143,34 @@
     }, B.tool === 'read' ? 0 : 120);
   }
   function setLiveText(on) { B.liveText = on !== false; }
+  function selectAllText() {
+    const node = B.textItem && B.els.get(B.textItem);
+    const L = node && node.querySelector(':scope > .ocr-layer');
+    if (!L) return false;
+    const r = document.createRange();
+    r.selectNodeContents(L);
+    const s = window.getSelection();
+    s.removeAllRanges(); s.addRange(r);
+    return true;
+  }
   function selectedText() {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.anchorNode) return '';
     const a = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
-    return a && a.closest && a.closest('.ocr-layer') ? String(sel).replace(/[ \t]+\n/g, '\n') : '';
+    const L = a && a.closest && a.closest('.ocr-layer');
+    if (!L) return '';
+    // Line by line, so each line of the picture copies onto its own line
+    const r = sel.getRangeAt(0), out = [];
+    for (const line of L.querySelectorAll('.ocr-line')) {
+      if (!r.intersectsNode(line)) continue;
+      const lr = document.createRange();
+      lr.selectNodeContents(line);
+      if (r.compareBoundaryPoints(Range.START_TO_START, lr) > 0) lr.setStart(r.startContainer, r.startOffset);
+      if (r.compareBoundaryPoints(Range.END_TO_END, lr) < 0) lr.setEnd(r.endContainer, r.endOffset);
+      const t = lr.toString().trim();
+      if (t) out.push(t);
+    }
+    return out.join('\n');
   }
   function copySelectedText() {
     const t = selectedText();
@@ -3337,6 +3370,8 @@
     const at = toWorld(x, y);
     const ed = !B.readOnly;
     const items = [];
+    // Words selected in a picture: copying them comes first
+    if (selectedText()) items.push({ label: 'Copy text', key: 'Mod+C', onClick: () => copySelectedText() }, '-');
     // Kept short like PureRef: the main actions on top, the rest in side menus
     if (one && one.type === 'pdf') {
       const n = one.page || 1, total = one.pages || 1;
@@ -3430,6 +3465,7 @@
     B.hoverId = null;
     undecodable.clear();
     if (B.tool !== 'select') setTool('select');
+    B.textItem = null;
     B.project = p.record;
     B.mediaBase = p.mediaBase;
     B.readOnly = !!p.readOnly;
@@ -3456,7 +3492,7 @@
     pdfJobs.clear();
     for (const d of pdfDocs.values()) d.then((doc) => doc.destroy()).catch(() => {});
     pdfDocs.clear();
-    B.project = null; B.editingId = null; B.gesture = null; B.pendingRemote = null; B.hoverId = null;
+    B.project = null; B.editingId = null; B.gesture = null; B.pendingRemote = null; B.hoverId = null; B.textItem = null;
     draft = null; openRoot = null; thread.hidden = true; thread.innerHTML = ''; pins.innerHTML = '';
     for (const c of fetchCards.values()) { if (c.token) api.pluckCancel(c.token); c.node.remove(); }
     fetchCards.clear();
@@ -3503,7 +3539,7 @@
     copySelection, pasteInternal, pasteNative, pasteKey, deleteSelection, duplicate, toggleField, resetCrop, resetTransform, toggleCropMode, front, back,
     align, normalize, arrange, focusSelection, focusAll, focusStep, selectAll, clearSel, selIds,
     togglePlay, setInOut, toggleLoop, cycleSpeed, toggleMute, step, grabFrame, activeVideoId,
-    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, copyText, copySelectedText, selectedText, readInView, setLiveText, enterText, leaveText, frameStep, setSnap, bbox,
+    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, copyText, copySelectedText, selectedText, readInView, setLiveText, enterText, leaveText, selectAllText, frameStep, setSnap, bbox,
   });
   window.Board = B;
 })();

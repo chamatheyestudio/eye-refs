@@ -1704,7 +1704,7 @@
   let lastCopy = 0;
   const doCopy = (cut) => { if (Date.now() - lastCopy < 150) return; lastCopy = Date.now(); B.copySelection(cut); };
   const overlayOpen = () => modalOpen() || menuOpen();
-  document.addEventListener('copy', (e) => { if (overlayOpen()) return; if (B.selectedText()) return; if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return; if (!B.selIds().length) return; e.preventDefault(); doCopy(false); if (B.clipMarker) e.clipboardData.setData('text/plain', B.clipMarker); });
+  document.addEventListener('copy', (e) => { if (overlayOpen()) return; { const t = B.selectedText(); if (t) { e.preventDefault(); e.clipboardData.setData('text/plain', t); return; } } if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return; if (!B.selIds().length) return; e.preventDefault(); doCopy(false); if (B.clipMarker) e.clipboardData.setData('text/plain', B.clipMarker); });
   document.addEventListener('cut', (e) => { if (overlayOpen()) return; if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return; if (!B.selIds().length) return; e.preventDefault(); doCopy(true); if (B.clipMarker) e.clipboardData.setData('text/plain', B.clipMarker); });
 
   // Search lives in the sidebar, which clean view hides: show the controls first
@@ -1733,9 +1733,10 @@
     'Mod+V': () => B.pasteKey(),
     'Mod+D': toggleDraw,
     'Mod+Shift+D': toggleDraw,
-    'Delete': () => B.deleteSelection(),
-    'Backspace': () => B.deleteSelection(),
-    'Mod+A': () => B.selectAll(),
+    // While words are selected, delete keys never remove the picture
+    'Delete': () => { if (!B.selectedText()) B.deleteSelection(); },
+    'Backspace': () => { if (!B.selectedText()) B.deleteSelection(); },
+    'Mod+A': () => { if (!B.selectAllText()) B.selectAll(); },
     'Alt+G': () => B.toggleField('gray'),
     'Mod+Alt+G': () => B.setGrayCanvas(!B.grayCanvas),
     'Alt+Shift+H': () => B.toggleField('flipX'),
