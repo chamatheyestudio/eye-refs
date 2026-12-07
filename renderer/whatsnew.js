@@ -2,6 +2,15 @@
 // Newest first. Plain words, one line each.
 window.WHATS_NEW = [
   {
+    version: '1.0.40',
+    items: [
+      'Point at text in any picture, slide or PDF page, drag across it and copy it. Eye Refs reads the text as soon as a picture is on the board.',
+      'Right click a picture, page or video and choose Copy text to get all of its text at once.',
+      'Typed text now moves when you drag it from the middle.',
+      'Boards someone added you to show up on your list again.',
+    ],
+  },
+  {
     version: '1.0.39',
     items: [
       'Moving GIFs inside a PowerPoint now play right on their slides.',
