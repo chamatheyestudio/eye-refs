@@ -37,52 +37,50 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // A picture with words on it
   await win.evaluate(async (src) => { await Board.addPaths([src], { x: 0, y: 0 }); Board.focusAll(); }, path.join(__dirname, 'fixtures', 'words.png'));
   await sleep(800);
+  // Mod+Alt+C on a selected picture goes straight into its text mode (no window)
   await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); Board.sel = new Set([it.id]); });
   await win.keyboard.press('ControlOrMeta+Alt+C');
-  await win.waitForSelector('.ocr-text', { timeout: 30000 });
-  const read = await win.evaluate(() => document.querySelector('.ocr-text').value);
-  await win.screenshot({ path: `${OUT}/ocr-modal.png` });
-  expect('reads the words in a picture', /Hello from Eye Refs/.test(read) && /Copy this line too/.test(read), read);
-  await win.click('text=Copy all');
-  let clip = '';
-  for (let i = 0; i < 20 && clip !== read; i++) { await sleep(150); clip = await app.evaluate(({ clipboard }) => clipboard.readText()); }
-  expect('copy all puts it on the clipboard', clip === read);
+  await win.waitForSelector('.item.text-mode .ocr-w', { timeout: 30000 });
+  expect('the shortcut opens text mode, not a window', await win.evaluate(() => !document.querySelector('.ocr-text') && !!document.querySelector('.item.text-mode')));
+  await win.keyboard.press('Escape');
+  await sleep(100);
 
-  // Normal cursor: rest on the picture, then drag across its words and copy them
+  // Like Live Text: double click the picture, then drag across its words and copy
   await win.evaluate(() => Board.clearSel());
-  const pos0 = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); const r = Board.els.get(it.id).getBoundingClientRect(); return { x: it.x, y: it.y, cx: r.left + r.width / 2, cy: r.top + r.height - 20 }; });
-  // Read on its own as soon as it's on the board, without pointing at it
-  await win.mouse.move(5, 300);
-  await win.waitForSelector('.ocr-layer .ocr-w', { timeout: 30000, state: 'attached' });
-  expect('words are read without pointing at the picture', true);
+  const pos0 = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); const r = Board.els.get(it.id).getBoundingClientRect(); return { x: it.x, y: it.y, cx: Math.min(r.right, innerWidth) - 60, cy: Math.min(r.bottom, innerHeight) - 30 }; });
+  await sleep(4000); // read in the background already
+  expect('before a double click, words are not selectable', await win.evaluate(() => !document.querySelector('.item.text-mode') && ![...document.querySelectorAll('.ocr-w')].some((w) => w.offsetParent)));
+  await win.mouse.dblclick(pos0.cx, pos0.cy);
+  await win.waitForSelector('.item.text-mode .ocr-layer .ocr-w', { timeout: 30000 });
+  await sleep(200);
+  await win.screenshot({ path: `${OUT}/ocr-textmode.png` });
   const span = await win.evaluate(() => { const ws = [...document.querySelectorAll('.ocr-layer .ocr-w')]; const r = (n) => n.getBoundingClientRect(); const a = r(ws[0]), b = r(ws[3]); return { x0: a.left + 2, y: a.top + a.height / 2, x1: b.right - 2 }; });
   await win.mouse.move(span.x0, span.y); await win.mouse.down();
   await win.mouse.move(span.x1, span.y, { steps: 10 }); await win.mouse.up();
   await sleep(150);
   await win.screenshot({ path: `${OUT}/ocr-select.png` });
   await win.keyboard.press('ControlOrMeta+C');
-  await sleep(300);
-  const picked = await app.evaluate(({ clipboard }) => clipboard.readText());
-  expect('cursor: drag across words selects and copies them', picked.trim() === 'Hello from Eye Refs', { picked });
+  let picked = '';
+  for (let i = 0; i < 20 && !picked.trim(); i++) { await sleep(150); picked = await app.evaluate(({ clipboard }) => clipboard.readText()); }
+  expect('double click, then drag across words selects and copies them', picked.trim() === 'Hello from Eye Refs', { picked });
   const stayed = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); return { x: it.x, y: it.y }; });
-  expect('cursor: selecting words does not move the picture', stayed.x === pos0.x && stayed.y === pos0.y, stayed);
-  // A plain click on a word still picks the picture
-  await win.mouse.click(span.x0 + 10, span.y);
-  await sleep(150);
-  expect('cursor: a click on a word selects the picture', await win.evaluate(() => Board.selIds().length === 1));
-  // Once picked, it drags from its words too
+  expect('selecting words does not move the picture', stayed.x === pos0.x && stayed.y === pos0.y, stayed);
+  // Esc leaves text mode, and then the picture drags from its words again
+  await win.keyboard.press('Escape');
+  await sleep(100);
+  expect('Esc leaves text mode', await win.evaluate(() => !document.querySelector('.item.text-mode') && !Board.textItem));
   await win.mouse.move(span.x0 + 10, span.y); await win.mouse.down();
   await win.mouse.move(span.x0 + 110, span.y + 40, { steps: 8 }); await win.mouse.up();
   await sleep(150);
   const movedPic = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); return { x: it.x, y: it.y, sel: String(window.getSelection()) }; });
-  expect('cursor: a picked picture drags from its words', movedPic.x > pos0.x + 20 && !movedPic.sel.trim(), movedPic);
-  // Dragging the picture where there are no words moves it, as before
-  const blank = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); const r = Board.els.get(it.id).getBoundingClientRect(); return { x: Math.min(r.right, innerWidth) - 40, y: Math.min(r.bottom, innerHeight) - 20, px: it.x }; });
-  await win.evaluate(() => Board.clearSel());
-  await win.mouse.move(blank.x, blank.y); await win.mouse.down();
-  await win.mouse.move(blank.x - 100, blank.y, { steps: 8 }); await win.mouse.up();
-  const movedBlank = await win.evaluate(() => [...Board.items.values()].find((i) => i.type === 'image').x);
-  expect('cursor: dragging off the words moves the picture', movedBlank < blank.px - 20, { movedBlank, before: blank.px });
+  expect('out of text mode, dragging on words moves the picture', movedPic.x > pos0.x + 20 && !movedPic.sel.trim(), movedPic);
+  // A click off the picture also leaves text mode
+  const p2 = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); const r = Board.els.get(it.id).getBoundingClientRect(); return { cx: Math.min(r.right, innerWidth) - 60, cy: Math.min(r.bottom, innerHeight) - 30 }; });
+  await win.mouse.dblclick(p2.cx, p2.cy);
+  await win.waitForSelector('.item.text-mode', { timeout: 10000 });
+  await win.mouse.click(20, 120);
+  await sleep(100);
+  expect('a click off the picture leaves text mode', await win.evaluate(() => !document.querySelector('.item.text-mode')));
 
   // Typed text: with the text tool still on, dragging it moves it
   await win.evaluate(() => Board.clearSel());

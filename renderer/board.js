@@ -682,25 +682,13 @@
     if (e.target.closest('.note-text[contenteditable]')) return;
     // On a word in a picture: drag to select text, like any text. Hold Mod to move the picture instead.
     const word = e.button === 0 && e.target.closest('.ocr-w');
+    // In a picture's text mode (double click it), the cursor selects its words like any text
     const wordOf = word && word.closest('.item').dataset.id;
-    if (word && (B.tool === 'read' || (B.tool === 'select' && !B.sel.has(wordOf) && !mod0(e) && !e.altKey && !e.shiftKey && !B.held.size && !B.cropMode))) {
-      if (B.editingId) stopEditing();
-      if (B.tool === 'select') {
-        // A click that selects no words picks the picture, as usual; then it drags from anywhere
-        const x0 = e.clientX, y0 = e.clientY;
-        window.addEventListener('pointerup', (u) => setTimeout(() => {
-          const s = window.getSelection();
-          if ((!s || s.isCollapsed || !String(s).trim()) && Math.hypot(u.clientX - x0, u.clientY - y0) < 4 && B.items.get(wordOf)) {
-            if (s) s.removeAllRanges();
-            B.sel = new Set([wordOf]);
-            renderOverlay();
-          }
-        }, 0), { once: true });
-      }
-      return;
-    }
+    if (word && (B.tool === 'read' || wordOf === B.textItem)) { if (B.editingId) stopEditing(); return; }
     if (word) e.preventDefault();
     if (selectedText()) window.getSelection().removeAllRanges();
+    // Pressing anywhere off the picture leaves its text mode
+    if (B.textItem && itemAt(e.clientX, e.clientY) !== B.textItem) leaveText();
     // A click that only finishes typing shouldn't start a new text box
     const wasTyping = !!B.editingId || Date.now() - lastStopAt < 400;
     if (B.editingId) stopEditing();
@@ -1345,10 +1333,11 @@
     const id = itemAt(e.clientX, e.clientY);
     const it = id && B.items.get(id);
     if (it && it.type === 'note') editNote(id);
+    else if (it && it.type === 'image' && !B.lockedCanvas) enterText(id);
     else if (it && it.type === 'video' && !B.lockedCanvas) togglePlay(id);
     // Decks, PDFs and files stay on the board: double click brings them up to fill the view.
     // Opening in another app is only ever from the right click menu.
-    else if (it && (it.type === 'file' || it.type === 'pdf')) { B.sel = new Set([id]); focusSelection(); renderOverlay(); }
+    else if (it && (it.type === 'file' || it.type === 'pdf')) { B.sel = new Set([id]); focusSelection(); renderOverlay(); if (it.type === 'pdf') enterText(id, true); }
   });
 
   // Mouse wheel zooms like PureRef; trackpad two finger scroll pans, pinch zooms.
@@ -2021,7 +2010,7 @@
           if (!r || r.error) { readFailed.add(key); return; }
           wordCache.set(key, { cw: c.width, ch: c.height, lines: r.lines || [] });
         }
-        if (wordsOn()) showWords(id);
+        if (wordsOn(id)) showWords(id);
       } catch (_) { readFailed.add(key);
       } finally { reads.delete(id); if (node) node.classList.remove('reading'); }
     })();
@@ -2035,7 +2024,7 @@
   function readNext() {
     clearTimeout(bgT);
     bgT = setTimeout(async () => {
-      if (!B.project || !B.liveText || reads.size || B.gesture || document.hidden) return readNext();
+      if (!B.project || B.liveText === false || reads.size || B.gesture || document.hidden) return readNext();
       const r = canvas.getBoundingClientRect();
       let best = null, bestScore = Infinity;
       for (const [id, node] of B.els) {
@@ -2059,7 +2048,7 @@
     const it = B.items.get(id), node = B.els.get(id);
     if (!it || !node) return;
     let L = node.querySelector(':scope > .ocr-layer');
-    if (it.type === 'video' && B.tool !== 'read') { if (L) L.remove(); return; }
+    if (!wordsOn(id)) { if (L) L.remove(); return; }
     const key = readKey(it), got = wordCache.get(key);
     if (L && L.dataset.key === key) { fitWords(node, it); return; }
     if (L) L.remove();
@@ -2069,14 +2058,15 @@
     L.style.width = got.cw + 'px'; L.style.height = got.ch + 'px';
     for (const line of got.lines) {
       const top = Math.min(...line.map((w) => w.y0)), bottom = Math.max(...line.map((w) => w.y1));
-      const h = Math.max(4, bottom - top), fs = h * 0.92;
-      const row = el('div', { class: 'ocr-line', style: `top:${top}px;height:${h}px;font-size:${fs}px` });
+      const left = Math.min(...line.map((w) => w.x0)), right = Math.max(...line.map((w) => w.x1));
+      const h = Math.max(4, bottom - top), fs = h * 0.92, pad = h * 0.18;
+      const row = el('div', { class: 'ocr-line', style: `top:${top}px;left:${left}px;width:${right - left}px;height:${h}px;font-size:${fs}px;--pad:${pad}px` });
       line.forEach((w, i) => {
         const last = i === line.length - 1;
         const text = last ? w.t : w.t + ' ';
         // Up to the next word, so a drag across a line has no gaps
         const span = Math.max(2, (last ? w.x1 : line[i + 1].x0) - w.x0);
-        const sp = el('span', { class: 'ocr-w', text, style: `left:${w.x0}px` });
+        const sp = el('span', { class: 'ocr-w', text, style: `left:${w.x0 - left}px` });
         sp.dataset.span = span;
         row.append(sp);
       });
@@ -2104,27 +2094,45 @@
     });
     ids.slice(0, 12).forEach((id) => readWords(id));
   }
-  // Words show with the normal cursor too (unless turned off in Settings), and with R
-  const wordsOn = () => B.tool === 'read' || (B.tool === 'select' && B.liveText);
-  // Rest the cursor on a picture for a moment and its words become selectable
+  // Words are selectable in a picture's text mode, like Live Text: double click a picture to go in
+  const wordsOn = (id) => B.tool === 'read' || (id !== undefined && id === B.textItem);
+  async function enterText(id, quiet) {
+    const it = B.items.get(id);
+    if (!canRead(it)) return;
+    if (B.textItem && B.textItem !== id) leaveText();
+    const v = it.type === 'video' && videoEl(id);
+    if (v && !v.paused) v.pause();
+    B.textItem = id;
+    const node = B.els.get(id);
+    if (node) node.classList.add('text-mode');
+    const slow = setTimeout(() => { if (B.textItem === id && !quiet) toast('Reading the text'); }, 300);
+    await readWords(id);
+    clearTimeout(slow);
+    if (B.textItem !== id) return;
+    const got = wordCache.get(readKey(B.items.get(id) || it));
+    if (!got || !got.lines.length) { leaveText(); if (!quiet) toast('No text found in this one.'); return; }
+    showWords(id);
+  }
+  function leaveText() {
+    const id = B.textItem;
+    B.textItem = null;
+    const node = id && B.els.get(id);
+    if (node) node.classList.remove('text-mode');
+    if (selectedText()) window.getSelection().removeAllRanges();
+  }
   let hoverT = null;
   function readHover(e) {
     clearTimeout(hoverT);
-    if (!wordsOn() || e.buttons || B.gesture) return;
+    if (B.tool !== 'read' || e.buttons || B.gesture) return;
     const x = e.clientX, y = e.clientY;
     hoverT = setTimeout(() => {
-      if (!wordsOn() || B.gesture) return;
+      if (B.tool !== 'read' || B.gesture) return;
       const id = itemAt(x, y);
       // Videos keep their tap to play; their text comes from Copy text
       if (id && (B.tool === 'read' || (B.items.get(id) || {}).type !== 'video')) readWords(id);
     }, B.tool === 'read' ? 0 : 120);
   }
-  function setLiveText(on) {
-    B.liveText = !!on;
-    canvas.classList.toggle('live-text', B.liveText && B.tool === 'select');
-    if (wordsOn()) for (const id of B.els.keys()) showWords(id);
-    else if (selectedText()) window.getSelection().removeAllRanges();
-  }
+  function setLiveText(on) { B.liveText = on !== false; }
   function selectedText() {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.anchorNode) return '';
@@ -3365,7 +3373,7 @@
       items.push({ label: 'Opacity', sub: PEN_OPACITY.map((o) => ({ label: Math.round(o * 100) + ' percent', checked: Math.abs(cur - o) < 0.01, disabled: !ed, onClick: () => commit(fadeable.map((id) => ({ id, fields: { op: o } }))) })) });
     }
     if (one && one.type === 'note') items.push({ label: 'Edit note', key: 'Enter', onClick: () => editNote(one.id), disabled: !ed });
-    if (ids.some((i) => B.items.get(i) && ['image', 'video', 'pdf'].includes(B.items.get(i).type))) items.push({ label: 'Copy text', key: 'Mod+Alt+C', onClick: () => copyText(ids) });
+    if (one && ['image', 'video', 'pdf'].includes(one.type)) items.push({ label: 'Select text', key: 'Mod+Alt+C', onClick: () => enterText(one.id) });
     if (ids.length) {
       items.push(
         { label: 'Image', sub: [
@@ -3467,9 +3475,8 @@
     canvas.classList.toggle('tool-comment', t === 'comment');
     canvas.classList.toggle('tool-read', t === 'read');
     if (t === 'pen' || t === 'eraser' || t === 'text' || t === 'comment' || t === 'read') { if (B.editingId) stopEditing(); clearSel(); }
-    canvas.classList.toggle('live-text', !!B.liveText && t === 'select');
-    if (t === 'read') readInView();
-    if (wordsOn()) for (const id of B.els.keys()) showWords(id);
+    if (B.textItem && t !== 'select') leaveText();
+    if (t === 'read') { readInView(); for (const id of B.els.keys()) showWords(id); }
     else { const s = window.getSelection(); if (s && selectedText()) s.removeAllRanges(); }
     B.onChange('tool');
   }
@@ -3496,7 +3503,7 @@
     copySelection, pasteInternal, pasteNative, pasteKey, deleteSelection, duplicate, toggleField, resetCrop, resetTransform, toggleCropMode, front, back,
     align, normalize, arrange, focusSelection, focusAll, focusStep, selectAll, clearSel, selIds,
     togglePlay, setInOut, toggleLoop, cycleSpeed, toggleMute, step, grabFrame, activeVideoId,
-    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, copyText, copySelectedText, selectedText, readInView, setLiveText, frameStep, setSnap, bbox,
+    setTool, setGrid, setGrayCanvas, setLockedCanvas, binItems, restore, mediaUrl, contextMenu, live, setPdfPage, pdfStep, pdfPageAsPicture, openFile, makePages, retryPages, pullOutMedia, pullOutSlide, copyText, copySelectedText, selectedText, readInView, setLiveText, enterText, leaveText, frameStep, setSnap, bbox,
   });
   window.Board = B;
 })();
