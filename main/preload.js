@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('eyerefs', {
   openMedia: call('media:open'),
   ocrRead: call('ocr:read'),
   ocrWords: call('ocr:words'),
+  ocrCached: call('ocr:cached'),
   docCan: call('doc:can'),
   docGet: call('doc:get'),
   seenVersion: call('app:seenVersion'),

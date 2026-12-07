@@ -51,9 +51,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Normal cursor: rest on the picture, then drag across its words and copy them
   await win.evaluate(() => Board.clearSel());
   const pos0 = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'image'); const r = Board.els.get(it.id).getBoundingClientRect(); return { x: it.x, y: it.y, cx: r.left + r.width / 2, cy: r.top + r.height - 20 }; });
-  await win.mouse.move(pos0.cx, pos0.cy);
-  await win.mouse.move(pos0.cx + 3, pos0.cy + 2);
-  await win.waitForSelector('.ocr-layer .ocr-w', { timeout: 30000 });
+  // Read on its own as soon as it's on the board, without pointing at it
+  await win.mouse.move(5, 300);
+  await win.waitForSelector('.ocr-layer .ocr-w', { timeout: 30000, state: 'attached' });
+  expect('words are read without pointing at the picture', true);
   const span = await win.evaluate(() => { const ws = [...document.querySelectorAll('.ocr-layer .ocr-w')]; const r = (n) => n.getBoundingClientRect(); const a = r(ws[0]), b = r(ws[3]); return { x0: a.left + 2, y: a.top + a.height / 2, x1: b.right - 2 }; });
   await win.mouse.move(span.x0, span.y); await win.mouse.down();
   await win.mouse.move(span.x1, span.y, { steps: 10 }); await win.mouse.up();

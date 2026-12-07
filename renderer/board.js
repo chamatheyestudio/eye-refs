@@ -2011,18 +2011,49 @@
     if (node) node.classList.add('reading');
     const p = (async () => {
       try {
-        const c = await snapOf(it);
-        if (!c) return;
-        const png = await canvasPng(c);
-        const r = png ? await api.ocrWords(png) : null;
-        wordCache.set(key, { cw: c.width, ch: c.height, lines: (r && r.lines) || [] });
+        const kept = await api.ocrCached(key);
+        if (kept && kept.lines) wordCache.set(key, kept);
+        else {
+          const c = await snapOf(it);
+          if (!c) { readFailed.add(key); return; }
+          const png = await canvasPng(c);
+          const r = png ? await api.ocrWords(png, key, c.width, c.height) : null;
+          if (!r || r.error) { readFailed.add(key); return; }
+          wordCache.set(key, { cw: c.width, ch: c.height, lines: r.lines || [] });
+        }
         if (wordsOn()) showWords(id);
-      } catch (_) {
+      } catch (_) { readFailed.add(key);
       } finally { reads.delete(id); if (node) node.classList.remove('reading'); }
     })();
     reads.set(id, p);
     return p;
   }
+  // Read every picture and page on the board in the background, one at a time, the ones in view first,
+  // so the text cursor is already there when you point at words
+  const readFailed = new Set();
+  let bgT = null;
+  function readNext() {
+    clearTimeout(bgT);
+    bgT = setTimeout(async () => {
+      if (!B.project || !B.liveText || reads.size || B.gesture || document.hidden) return readNext();
+      const r = canvas.getBoundingClientRect();
+      let best = null, bestScore = Infinity;
+      for (const [id, node] of B.els) {
+        const it = B.items.get(id);
+        if (!canRead(it) || it.type === 'video') continue;
+        const key = readKey(it);
+        if (wordCache.has(key) || readFailed.has(key)) continue;
+        const b = node.getBoundingClientRect();
+        const inView = b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom;
+        const score = (inView ? 0 : 1e9) + Math.hypot(b.left + b.width / 2 - (r.left + r.width / 2), b.top + b.height / 2 - (r.top + r.height / 2));
+        if (score < bestScore) { bestScore = score; best = id; }
+      }
+      if (best) await readWords(best);
+      readNext();
+    }, 400);
+  }
+  readNext();
+
   // Invisible words laid over the picture, where the real ones are, so the cursor selects them
   function showWords(id) {
     const it = B.items.get(id), node = B.els.get(id);
@@ -2086,7 +2117,7 @@
       const id = itemAt(x, y);
       // Videos keep their tap to play; their text comes from Copy text
       if (id && (B.tool === 'read' || (B.items.get(id) || {}).type !== 'video')) readWords(id);
-    }, B.tool === 'read' ? 0 : 350);
+    }, B.tool === 'read' ? 0 : 120);
   }
   function setLiveText(on) {
     B.liveText = !!on;

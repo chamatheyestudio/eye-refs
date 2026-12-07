@@ -1235,9 +1235,20 @@ handle('ocr:read', async (png) => {
   try { return { text: await ocr.read(png) }; } catch (e) { return { error: "Couldn't read the text in that one." }; }
 });
 
-handle('ocr:words', async (png) => {
+// Words already read are kept on this computer, so a board's text is ready the next time it opens
+const textCacheFile = (key) => path.join(app.getPath('userData'), 'Read text', require('crypto').createHash('sha1').update(String(key)).digest('hex') + '.json');
+handle('ocr:cached', async (key) => {
+  try { return JSON.parse(await fsp.readFile(textCacheFile(key), 'utf8')); } catch (_) { return null; }
+});
+handle('ocr:words', async (png, key, cw, ch) => {
   if (!png || !png.byteLength) return { lines: [] };
-  try { return { lines: await ocr.words(png) }; } catch (e) { return { error: "Couldn't read the text in that one." }; }
+  let lines;
+  try { lines = await ocr.words(png); } catch (e) { return { error: "Couldn't read the text in that one." }; }
+  if (key) {
+    const f = textCacheFile(key);
+    fsp.mkdir(path.dirname(f), { recursive: true }).then(() => fsp.writeFile(f, JSON.stringify({ cw, ch, lines }))).catch(() => {});
+  }
+  return { lines };
 });
 
 handle('media:open', async (projectId, src, original) => {
