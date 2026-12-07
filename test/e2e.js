@@ -1481,7 +1481,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const items2 = await menuItems();
     await win.click('#menu >> text=Leave board');
     await win.waitForSelector('#modalWrap:not([hidden]) >> text=Leave "Brunch Edit"?');
-    await win.click('#modalWrap >> text=Leave and remove');
+    await win.click('#modalWrap >> button:text-is("Leave")');
     await win.waitForFunction(() => ![...document.querySelectorAll('#tree .row .name')].some((n) => n.textContent === 'Brunch Edit'), null, { timeout: 10000 }).catch(() => {});
     const stillMember = gas.call({ action: 'projects.members', token: tB, id: 'nousaiba-board-0001' }).data.members.map((m) => m.email);
     expect('leaving a shared board removes you only; the owner keeps it', items2.includes('Leave board') && !stillMember.includes('chamath@eyestudio.ae') && stillMember.length >= 1 && !(await rowOf('Brunch Edit')), { items2, stillMember });

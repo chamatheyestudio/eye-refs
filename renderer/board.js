@@ -2027,8 +2027,9 @@
   function showWords(id) {
     const it = B.items.get(id), node = B.els.get(id);
     if (!it || !node) return;
-    const key = readKey(it), got = wordCache.get(key);
     let L = node.querySelector(':scope > .ocr-layer');
+    if (it.type === 'video' && B.tool !== 'read') { if (L) L.remove(); return; }
+    const key = readKey(it), got = wordCache.get(key);
     if (L && L.dataset.key === key) { fitWords(node, it); return; }
     if (L) L.remove();
     if (!got || !got.lines.length) return;
@@ -2083,8 +2084,8 @@
     hoverT = setTimeout(() => {
       if (!wordsOn() || B.gesture) return;
       const id = itemAt(x, y);
-      const v = id && B.items.get(id) && B.items.get(id).type === 'video' && videoEl(id);
-      if (id && !(v && !v.paused)) readWords(id);
+      // Videos keep their tap to play; their text comes from Copy text
+      if (id && (B.tool === 'read' || (B.items.get(id) || {}).type !== 'video')) readWords(id);
     }, B.tool === 'read' ? 0 : 350);
   }
   function setLiveText(on) {

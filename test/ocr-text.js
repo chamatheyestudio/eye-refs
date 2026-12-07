@@ -44,8 +44,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await win.screenshot({ path: `${OUT}/ocr-modal.png` });
   expect('reads the words in a picture', /Hello from Eye Refs/.test(read) && /Copy this line too/.test(read), read);
   await win.click('text=Copy all');
-  await sleep(300);
-  const clip = await app.evaluate(({ clipboard }) => clipboard.readText());
+  let clip = '';
+  for (let i = 0; i < 20 && clip !== read; i++) { await sleep(150); clip = await app.evaluate(({ clipboard }) => clipboard.readText()); }
   expect('copy all puts it on the clipboard', clip === read);
 
   // Normal cursor: rest on the picture, then drag across its words and copy them
@@ -86,7 +86,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Typed text: with the text tool still on, dragging it moves it
   await win.evaluate(() => Board.clearSel());
   await win.evaluate(() => Board.setTool('text'));
-  await win.mouse.click(300, 760);
+  const spot = await win.evaluate(() => ({ x: 300, y: Math.max(200, innerHeight - 110) }));
+  await win.mouse.click(spot.x, spot.y);
   await win.keyboard.type('Move me around');
   await win.keyboard.press('Escape');
   await sleep(200);

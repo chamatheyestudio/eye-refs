@@ -358,7 +358,8 @@ async function allProjects(online = true) {
   // Only boards you own or were added to. An admin can reach every board on the
   // server, but those aren't shared with you, so they stay off your list
   // (a copy already on this computer is hidden, never removed).
-  const notMine = new Set(listed ? remote.filter((r) => r.role === 'admin').map((r) => r.id) : []);
+  // An admin sees every board; only the ones they were added to belong on their list
+  const notMine = new Set(listed ? remote.filter((r) => r.role === 'admin' && !r.sharedAt).map((r) => r.id) : []);
   if (notMine.size) {
     remote = remote.filter((r) => !notMine.has(r.id));
     for (const p of [...local]) if (p.shared && notMine.has(p.shared.id) && !isOpenBoard(p)) local.splice(local.indexOf(p), 1);
