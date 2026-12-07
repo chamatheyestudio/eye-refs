@@ -130,6 +130,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(200);
   expect('text tool: a click types in it', await win.evaluate((id) => Board.editingId === id, box.id));
   await win.keyboard.press('Escape');
+  // Double click a text box: text cursor, drag selects its words, Mod+C copies them
+  await win.evaluate(() => Board.setTool('select'));
+  const tb = await win.evaluate((id) => { const r = Board.els.get(id).querySelector('.note-text').getBoundingClientRect(); return { x0: r.left + 2, x1: r.right - 2, y: r.top + r.height / 2 }; }, box.id);
+  await win.mouse.dblclick(tb.x0 + 30, tb.y);
+  await sleep(200);
+  const cur = await win.evaluate((p) => { const n = document.elementFromPoint(p.x, p.y); return { cursor: getComputedStyle(n).cursor, editing: Board.editingId }; }, { x: tb.x0 + 30, y: tb.y });
+  expect('double clicked text box shows a text cursor', cur.cursor === 'text' && !!cur.editing, cur);
+  await win.mouse.move(tb.x0, tb.y); await win.mouse.down();
+  await win.mouse.move(tb.x1, tb.y, { steps: 8 }); await win.mouse.up();
+  await win.keyboard.press('ControlOrMeta+C');
+  let tcopy = '';
+  for (let i = 0; i < 15 && tcopy !== 'Move me around'; i++) { await sleep(120); tcopy = await app.evaluate(({ clipboard }) => clipboard.readText()); }
+  const kept = await win.evaluate(() => Board.live().length);
+  expect('drag selects a text box\'s words and Mod+C copies them', tcopy === 'Move me around', { tcopy });
+  await win.keyboard.press('Escape');
+  await sleep(150);
+
   // Select tool: dragging the middle of the text moves it, no highlighted words
   await win.evaluate(() => Board.setTool('select'));
   const b2 = await win.evaluate((id) => { const it = Board.items.get(id); const r = Board.els.get(id).getBoundingClientRect(); return { x: it.x, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; }, box.id);

@@ -73,6 +73,9 @@ body.see:hover #canvas::after { box-shadow: inset 0 0 0 1px rgba(215, 240, 74, 0
 .item.note { background: #2A2927; border-radius: 0; }
 .item.note .note-text { padding: 0.8em 0.95em; color: var(--text); white-space: pre-wrap; word-break: break-word; line-height: 1.45; outline: none; min-height: 2.6em; user-select: text; }
 .item.note:not(.editing) .note-text { user-select: none; -webkit-user-select: none; }
+/* Editing a text box: a text cursor, and its words select and copy like any text */
+.item.note.editing, .item.note.editing .note-text { cursor: text !important; }
+.item.note.editing .note-text { user-select: text; -webkit-user-select: text; }
 .item.note .note-text:empty::before { content: ' '; }
 .item.note.editing { box-shadow: inset 0 0 0 1px var(--lime); }
 /* Text typed straight onto the board: no box, the pen colour, fits its words */
