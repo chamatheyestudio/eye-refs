@@ -2,6 +2,14 @@
 // Newest first. Plain words, one line each.
 window.WHATS_NEW = [
   {
+    version: '1.0.42',
+    items: [
+      'Pen: click, then Shift click somewhere else for a straight line. Keep Shift clicking and it stays one line.',
+      'Pen lines snap to the corners and edges of pictures and to the ends of other lines. Hold Cmd or Ctrl to draw without it.',
+      'Double clicking a text box now shows a text cursor, so selecting and copying its words is easy to see.',
+    ],
+  },
+  {
     version: '1.0.41',
     items: [
       'Double click a picture to select its text, like Live Text. Drag across the words and copy. Esc or a click off the picture ends it.',
