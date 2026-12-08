@@ -675,3 +675,5 @@ body.ui-hidden #pins { display: none; }
 .ocr-hint { margin: -8px 0 0; color: var(--soft); font-size: 13px; }
 .ocr-text { box-sizing: border-box; width: 100%; height: min(360px, 50vh); resize: vertical; background: #1A1918; color: var(--text); border: 1px solid var(--line-strong); border-radius: 14px; padding: 12px 14px; line-height: 1.5; font-size: 14px; outline: none; white-space: pre-wrap; }
 .ocr-text:focus { border-color: var(--lime); }
+
+.pen-snap { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid var(--lime); border-radius: 50%; pointer-events: none; z-index: 20; box-sizing: border-box; }

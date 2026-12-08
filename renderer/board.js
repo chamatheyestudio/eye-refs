@@ -801,7 +801,20 @@
       if (B.pen.style === 'dotted') path.setAttribute('stroke-dasharray', `0 ${sw * 2}`);
       live.append(path); world.append(live);
       startGesture({ type: 'draw', live, path, sw, pts: [] }, e);
-      B.gesture.pts.push(B.gesture.w0);
+      const g = B.gesture;
+      const start = penSnap(g.w0, e);
+      // Click, then Shift click somewhere else: a straight line between the two, joined to the last line
+      const last = penLastStroke();
+      if (e.shiftKey && last) {
+        // Same pen: one joined line. Pen changed since: a new line from where the last one ended.
+        if (last.same) g.join = last;
+        g.straight = true;
+        g.pts.push(...(last.same ? last.pts : [last.pts[last.pts.length - 1]]));
+        g.anchor = g.pts.length - 1;
+        g.pts.push(start);
+        g.moved = true;
+        path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? sw : 0));
+      } else g.pts.push(start);
       return;
     }
     if (B.held.has('z')) { startGesture({ type: 'zoomdrag', s0: B.view.s, anchor: { x: e.clientX, y: e.clientY }, v0: { ...B.view } }, e); return; }
@@ -885,12 +898,23 @@
         const ang = Math.atan2(p.y - a.y, p.x - a.x), len = Math.hypot(p.x - a.x, p.y - a.y);
         const snap = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
         if (Math.abs(ang - snap) < (5 * Math.PI) / 180) p = { x: a.x + Math.cos(snap) * len, y: a.y + Math.sin(snap) * len };
+        p = penSnap(p, e);
         g.pts.length = g.anchor + 1;
         if (len * B.view.s >= 1.5) { g.pts.push(p); g.moved = true; }
         g.path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? g.sw : 0));
         return;
       }
-      if (g.anchor != null) g.anchor = null;
+      if (g.anchor != null && !g.straight) g.anchor = null;
+      if (g.straight) {
+        // A Shift click line stays straight until you let go, even if Shift comes up first
+        const a = g.pts[g.anchor];
+        p = penSnap(p, e);
+        g.pts.length = g.anchor + 1;
+        g.pts.push(p);
+        g.path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? g.sw : 0));
+        return;
+      }
+      penSnapMark(null);
       const last = g.pts[g.pts.length - 1];
       if (Math.hypot(p.x - last.x, p.y - last.y) * B.view.s < 1.5) return;
       g.moved = true;
@@ -1309,6 +1333,9 @@
         break;
       case 'draw':
         g.live.remove();
+        penSnapMark(null);
+        // A click without a drag leaves a dot, which a Shift click can then join to
+        if (g.pts.length === 1) g.pts.push({ ...g.pts[0] });
         if (g.pts.length > 1) finishStroke(g);
         break;
       case 'crop':
@@ -1469,6 +1496,8 @@
     return d + ` L${l.x} ${l.y}`;
   }
   function finishStroke(g) {
+    const dd = g.pts.filter((p, i) => i === 0 || p.x !== g.pts[i - 1].x || p.y !== g.pts[i - 1].y);
+    g.pts = dd.length > 1 ? dd : [g.pts[0], { ...g.pts[0] }];
     const pad = g.sw / 2 + 1 + (B.pen.style === 'arrow' ? g.sw * 4.5 : 0);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of g.pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
@@ -1478,7 +1507,60 @@
     const nw = r(x1 - x0), nh = r(y1 - y0);
     const id = uid();
     const on = hostForBox({ x: x0, y: y0, w: nw, h: nh });
-    commit([{ id, fields: { type: 'draw', on: on || null, pts, nw, nh, w: nw, x: x0, y: y0, sw: r(g.sw), color: B.pen.color, op: B.pen.op == null ? 1 : B.pen.op, style: B.pen.style, z: maxZ() + 1, rot: 0, deleted: false, created: Date.now(), addedBy: B.me.name } }]);
+    const changes = [{ id, fields: { type: 'draw', on: on || null, pts, nw, nh, w: nw, x: x0, y: y0, sw: r(g.sw), color: B.pen.color, op: B.pen.op == null ? 1 : B.pen.op, style: B.pen.style, z: maxZ() + 1, rot: 0, deleted: false, created: Date.now(), addedBy: B.me.name } }];
+    // Joined to the last line: it becomes one line, and one undo takes the new part off
+    if (g.join) changes.push({ id: g.join.id, fields: { deleted: true } });
+    commit(changes);
+    const it = B.items.get(id);
+    // Keep the line it was joined from, so after an undo the next Shift click carries on from there
+    B.penLast = it ? { id, x: it.x, y: it.y, w: it.w, project: B.project && B.project.id, prev: g.join ? B.penLast : null } : null;
+  }
+  // The last line drawn, if it's still there just as it was drawn and the pen hasn't changed
+  function penLastStroke() {
+    let L = B.penLast;
+    while (L && L.prev && (!B.items.get(L.id) || B.items.get(L.id).deleted)) L = L.prev;
+    const it = L && B.items.get(L.id);
+    if (!it || it.deleted || !B.project || L.project !== B.project.id) return null;
+    if (it.x !== L.x || it.y !== L.y || it.w !== L.w || it.rot) return null;
+    const same = it.color === B.pen.color && it.style === B.pen.style && Math.abs(it.sw - Math.max(B.pen.size, 1 / B.view.s)) <= 0.11 && (it.op == null ? 1 : it.op) === (B.pen.op == null ? 1 : B.pen.op);
+    const k = it.w / it.nw;
+    return { id: it.id, same, pts: parsePts(it.pts).map((q) => ({ x: it.x + q.x * k, y: it.y + q.y * k })) };
+  }
+
+  // Pen snapping: the ends of a line catch on corners, edge middles and centres of pieces,
+  // and on the ends of other lines. Hold Mod to draw without it.
+  function penTargets() {
+    const out = [];
+    for (const it of live()) {
+      if (it.type === 'draw') {
+        if (it.rot) continue;
+        const ps = parsePts(it.pts), k = it.w / it.nw;
+        if (ps.length) { const a = ps[0], b = ps[ps.length - 1]; out.push({ x: it.x + a.x * k, y: it.y + a.y * k }, { x: it.x + b.x * k, y: it.y + b.y * k }); }
+        continue;
+      }
+      const b = bbox([it.id]);
+      if (!b) continue;
+      const xs = [b.x, b.x + b.w / 2, b.x + b.w], ys = [b.y, b.y + b.h / 2, b.y + b.h];
+      for (const x of xs) for (const y of ys) out.push({ x, y });
+    }
+    return out;
+  }
+  function penSnap(p, e) {
+    if (!B.snapOn || (e && (e.metaKey || e.ctrlKey))) { penSnapMark(null); return p; }
+    const r = 10 / B.view.s;
+    let best = null, bd = r;
+    for (const t of penTargets()) { const d = Math.hypot(t.x - p.x, t.y - p.y); if (d < bd) { bd = d; best = t; } }
+    penSnapMark(best);
+    return best ? { x: best.x, y: best.y } : p;
+  }
+  let snapDot = null;
+  function penSnapMark(p) {
+    if (!p) { if (snapDot) snapDot.hidden = true; return; }
+    if (!snapDot) { snapDot = el('div', { class: 'pen-snap' }); canvas.append(snapDot); }
+    const r = canvas.getBoundingClientRect();
+    snapDot.hidden = false;
+    snapDot.style.left = (p.x * B.view.s + B.view.x - r.left) + 'px';
+    snapDot.style.top = (p.y * B.view.s + B.view.y - r.top) + 'px';
   }
 
   // Eraser: anything drawn that the pointer passes over goes, as one undo step
@@ -3465,7 +3547,7 @@
     B.hoverId = null;
     undecodable.clear();
     if (B.tool !== 'select') setTool('select');
-    B.textItem = null;
+    B.textItem = null; B.penLast = null;
     B.project = p.record;
     B.mediaBase = p.mediaBase;
     B.readOnly = !!p.readOnly;
@@ -3512,6 +3594,7 @@
     canvas.classList.toggle('tool-read', t === 'read');
     if (t === 'pen' || t === 'eraser' || t === 'text' || t === 'comment' || t === 'read') { if (B.editingId) stopEditing(); clearSel(); }
     if (B.textItem && t !== 'select') leaveText();
+    if (t !== 'pen') { B.penLast = null; penSnapMark(null); }
     if (t === 'read') { readInView(); for (const id of B.els.keys()) showWords(id); }
     else { const s = window.getSelection(); if (s && selectedText()) s.removeAllRanges(); }
     B.onChange('tool');
