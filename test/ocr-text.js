@@ -111,6 +111,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(100);
   expect('a click off the picture leaves text mode', await win.evaluate(() => !document.querySelector('.item.text-mode')));
 
+  // A table: a drag inside one cell stays in that cell, and nothing marks the text until you select it
+  await win.evaluate(async (p) => { Board.clearSel(); await Board.addPaths([p], { x: 0, y: 900 }); }, path.join(__dirname, 'fixtures', 'table.png'));
+  await sleep(600);
+  const tid = await win.evaluate(() => [...Board.items.values()].filter((i) => i.type === 'image').pop().id);
+  await win.evaluate((id) => { Board.sel = new Set([id]); Board.focusSelection && Board.focusSelection(); Board.clearSel(); Board.enterText(id); }, tid);
+  await win.waitForSelector('.item.text-mode .ocr-w', { timeout: 30000 });
+  await sleep(300);
+  const cellPts = await win.evaluate(() => { const ws = [...document.querySelectorAll('.item.text-mode .ocr-w')]; const k = ws.find((w) => /^King/.test(w.textContent)); const c = ws.find((w) => /^Carte/.test(w.textContent)); if (!k || !c) return null; const a = k.getBoundingClientRect(), b = c.getBoundingClientRect(); return { x0: a.left + 1, y0: a.top + a.height / 2, x1: b.right - 1, y1: b.top + b.height / 2 }; });
+  if (cellPts) { await win.mouse.move(cellPts.x0, cellPts.y0); await win.mouse.down(); await win.mouse.move(cellPts.x1, cellPts.y1, { steps: 10 }); await win.mouse.up(); }
+  await sleep(150);
+  await win.screenshot({ path: `${OUT}/table-select.png` });
+  const cellText = await win.evaluate(() => Board.selectedText());
+  expect('a drag inside one table cell copies only that cell', /^King Crab Spaghett\S*\nA La Carte$/.test(cellText), { cellText });
+  expect('no marks over the text, only the selection', await win.evaluate(() => { const l = document.querySelector('.item.text-mode .ocr-line'); return getComputedStyle(l, '::before').content === 'none'; }));
+  await win.keyboard.press('Escape');
+  await sleep(100);
+
   // Typed text: with the text tool still on, dragging it moves it
   await win.evaluate(() => Board.clearSel());
   await win.evaluate(() => Board.setTool('text'));

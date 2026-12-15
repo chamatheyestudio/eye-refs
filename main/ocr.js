@@ -51,7 +51,7 @@ function words(image) {
       const r = await w.recognize(Buffer.from(image), {}, { text: false, blocks: true });
       const lines = [];
       for (const b of r.data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
-        const ws = (l.words || []).filter((x) => x.text && x.text.trim() && x.confidence > 20).map((x) => ({ t: x.text, x0: x.bbox.x0, y0: x.bbox.y0, x1: x.bbox.x1, y1: x.bbox.y1 }));
+        const ws = (l.words || []).filter((x) => x.text && /[\p{L}\p{N}]/u.test(x.text) && x.confidence > 55).map((x) => ({ t: x.text, x0: x.bbox.x0, y0: x.bbox.y0, x1: x.bbox.x1, y1: x.bbox.y1 }));
         if (ws.length) lines.push(ws);
       }
       return lines;

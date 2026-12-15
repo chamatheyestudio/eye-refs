@@ -2078,7 +2078,7 @@
     return c;
   }
   const READS = new Set(['image', 'video', 'pdf']);
-  const readKey = (it) => [it.src, it.page || 1, JSON.stringify(it.crop || ZC), it.type === 'video' ? Math.round((videoEl(it.id) || {}).currentTime * 10 || 0) : ''].join('|');
+  const readKey = (it) => ['v2', it.src, it.page || 1, JSON.stringify(it.crop || ZC), it.type === 'video' ? Math.round((videoEl(it.id) || {}).currentTime * 10 || 0) : ''].join('|');
   const wordCache = new Map(); // key -> { cw, ch, lines }
   const reads = new Map(); // id -> promise
   function canRead(it) { return it && READS.has(it.type) && !it.deleted && !it.flipX && !it.flipY && !it.missing; }
@@ -2135,6 +2135,41 @@
   }
   readNext();
 
+  // The reader joins words across a whole row, even across table cells or columns. Split rows at wide gaps,
+  // then stack the pieces that sit under each other into blocks, so a drag inside one cell stays in that cell
+  // and copied text reads block by block
+  function textRuns(lines) {
+    const segs = [];
+    for (const line of lines) {
+      const ws = [...line].sort((a, b) => a.x0 - b.x0);
+      const hs = ws.map((w) => w.y1 - w.y0).sort((a, b) => a - b);
+      const h = Math.max(4, hs[Math.floor(hs.length / 2)] || 4);
+      let cur = [ws[0]];
+      for (let i = 1; i < ws.length; i++) {
+        if (ws[i].x0 - ws[i - 1].x1 > h * 1.3) { segs.push(cur); cur = []; }
+        cur.push(ws[i]);
+      }
+      segs.push(cur);
+    }
+    const box = (seg) => ({ seg, top: Math.min(...seg.map((w) => w.y0)), bottom: Math.max(...seg.map((w) => w.y1)), left: Math.min(...seg.map((w) => w.x0)), right: Math.max(...seg.map((w) => w.x1)) });
+    const items = segs.map(box).sort((a, b) => a.top - b.top || a.left - b.left);
+    const blocks = [];
+    for (const b of items) {
+      const h = b.bottom - b.top;
+      let best = null, bestGap = Infinity;
+      for (const bl of blocks) {
+        const last = bl[bl.length - 1];
+        const gap = b.top - last.bottom;
+        const overlap = Math.min(b.right, last.right) - Math.max(b.left, last.left);
+        if (gap > -h * 0.3 && gap < Math.max(h, last.bottom - last.top) * 1.1 && overlap > Math.min(b.right - b.left, last.right - last.left) * 0.25 && gap < bestGap) { best = bl; bestGap = gap; }
+      }
+      if (best) best.push(b); else blocks.push([b]);
+    }
+    // Blocks in reading order: rows of blocks top to bottom, left to right within a row
+    blocks.sort((a, b) => (Math.abs(a[0].top - b[0].top) < Math.min(a[0].bottom - a[0].top, b[0].bottom - b[0].top) ? a[0].left - b[0].left : a[0].top - b[0].top));
+    return blocks.flatMap((bl) => bl.map((b) => b.seg));
+  }
+
   // Invisible words laid over the picture, where the real ones are, so the cursor selects them
   function showWords(id) {
     const it = B.items.get(id), node = B.els.get(id);
@@ -2148,7 +2183,7 @@
     L = el('div', { class: 'ocr-layer' });
     L.dataset.key = key; L.dataset.cw = got.cw; L.dataset.ch = got.ch;
     L.style.width = got.cw + 'px'; L.style.height = got.ch + 'px';
-    for (const line of got.lines) {
+    for (const line of textRuns(got.lines)) {
       const top = Math.min(...line.map((w) => w.y0)), bottom = Math.max(...line.map((w) => w.y1));
       const left = Math.min(...line.map((w) => w.x0)), right = Math.max(...line.map((w) => w.x1));
       const h = Math.max(4, bottom - top), fs = h * 0.92, pad = h * 0.18;
