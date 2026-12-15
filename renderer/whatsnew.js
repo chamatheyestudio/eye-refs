@@ -2,6 +2,12 @@
 // Newest first. Plain words, one line each.
 window.WHATS_NEW = [
   {
+    version: '1.0.44',
+    items: [
+      'Double click never zooms or moves the view any more. On a slide or PDF page it just makes the text selectable.',
+    ],
+  },
+  {
     version: '1.0.43',
     items: [
       'Pen lines made with Shift keep sharp corners. Let go or Shift click, and each point is a corner of one line.',

@@ -1367,15 +1367,9 @@
     if (it && it.type === 'note') editNote(id);
     else if (it && it.type === 'image' && B.tool === 'select') enterText(id);
     else if (it && it.type === 'video' && !B.lockedCanvas) togglePlay(id);
-    // Decks, PDFs and files stay on the board: double click brings them up to fill the view.
+    // Double click never moves or zooms the view. On a page it selects the text, like a picture.
     // Opening in another app is only ever from the right click menu.
-    else if (it && it.type === 'pdf' && B.tool === 'select') {
-      // A small page comes up to fill the view; one you've already zoomed into stays where it is
-      const b = B.els.get(id) && B.els.get(id).getBoundingClientRect(), r = canvas.getBoundingClientRect();
-      if (b && b.width < r.width * 0.6 && b.height < r.height * 0.6) { B.sel = new Set([id]); focusSelection(); renderOverlay(); }
-      enterText(id, true);
-    }
-    else if (it && (it.type === 'file' || it.type === 'pdf')) { B.sel = new Set([id]); focusSelection(); renderOverlay(); }
+    else if (it && it.type === 'pdf' && B.tool === 'select') enterText(id, true);
   });
 
   // Mouse wheel zooms like PureRef; trackpad two finger scroll pans, pinch zooms.

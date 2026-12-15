@@ -191,7 +191,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const v2 = await win.evaluate(() => ({ ...Board.view }));
   await win.mouse.dblclick(720, 450); await sleep(1200);
   const v3 = await win.evaluate(() => ({ ...Board.view, tm: !!document.querySelector('.item.text-mode') }));
-  expect('double click on a small page brings it up', s1 > p0.s * 1.5, { s0: p0.s, s1 });
+  expect('double click on a small page keeps the zoom too', s1 === p0.s, { s0: p0.s, s1 });
   expect('double click on a page you zoomed into keeps your zoom', v3.s === v2.s && v3.x === v2.x && v3.y === v2.y && v3.tm, { v2, v3 });
   await win.keyboard.press('Escape');
 
