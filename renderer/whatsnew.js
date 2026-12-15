@@ -2,6 +2,14 @@
 // Newest first. Plain words, one line each.
 window.WHATS_NEW = [
   {
+    version: '1.0.43',
+    items: [
+      'Pen lines made with Shift keep sharp corners. Let go or Shift click, and each point is a corner of one line.',
+      'Selecting text in a picture stays inside a table cell or column, and copies cell by cell.',
+      'No more marks over a picture\'s text. Only what you select is highlighted.',
+    ],
+  },
+  {
     version: '1.0.42',
     items: [
       'Pen: click, then Shift click somewhere else for a straight line. Keep Shift clicking and it stays one line.',
