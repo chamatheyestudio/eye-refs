@@ -173,6 +173,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   expect('select tool: dragging typed text moves it', m2.x < b2.x - 20 && !m2.sel, m2);
   await win.screenshot({ path: `${OUT}/ocr-text-moved.png` });
 
+  // A page: double click brings a small page up, but keeps your zoom if you're already in close
+  await win.evaluate(async (p) => { await Board.addPaths([p], { x: 3000, y: 0 }); Board.sel = new Set([[...Board.items.values()].find((i) => i.type === 'pdf').id]); Board.focusSelection(); Board.clearSel(); }, path.join(__dirname, 'fixtures', 'words.pdf'));
+  await sleep(2500);
+  const kind = await win.evaluate(() => [...Board.items.values()].map((i) => i.type));
+  // zoomed out: double click brings it up
+  await win.evaluate(() => { Board.zoomAt(720, 450, 0.3); });
+  await sleep(300);
+  const p0 = await win.evaluate(() => { const it = [...Board.items.values()].find((i) => i.type === 'pdf'); const r = Board.els.get(it.id).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, s: Board.view.s }; });
+  await win.mouse.dblclick(p0.x, p0.y); await sleep(1200);
+  const s1 = await win.evaluate(() => Board.view.s);
+  // zoomed in: double click keeps the view
+  await win.mouse.move(720, 450);
+  for (let i = 0; i < 4; i++) { await win.mouse.wheel(0, -200); await sleep(80); }
+  await sleep(400);
+  await win.keyboard.press('Escape');
+  const v2 = await win.evaluate(() => ({ ...Board.view }));
+  await win.mouse.dblclick(720, 450); await sleep(1200);
+  const v3 = await win.evaluate(() => ({ ...Board.view, tm: !!document.querySelector('.item.text-mode') }));
+  expect('double click on a small page brings it up', s1 > p0.s * 1.5, { s0: p0.s, s1 });
+  expect('double click on a page you zoomed into keeps your zoom', v3.s === v2.s && v3.x === v2.x && v3.y === v2.y && v3.tm, { v2, v3 });
+  await win.keyboard.press('Escape');
+
   srv.close();
   console.log(errors.length ? 'FAILED\n' + errors.join('\n') : 'ALL OK');
   process.exit(errors.length ? 1 : 0);
