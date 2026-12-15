@@ -1514,6 +1514,8 @@
     const it = B.items.get(id);
     // Keep the line it was joined from, so after an undo the next Shift click carries on from there
     B.penLast = it ? { id, x: it.x, y: it.y, w: it.w, project: B.project && B.project.id, prev: g.join ? B.penLast : null } : null;
+    // Only the last few steps back are worth keeping for undo
+    for (let L = B.penLast, n = 0; L; L = L.prev, n++) if (n >= 30) { L.prev = null; break; }
   }
   // The last line drawn, if it's still there just as it was drawn and the pen hasn't changed
   function penLastStroke() {
@@ -1521,7 +1523,7 @@
     while (L && L.prev && (!B.items.get(L.id) || B.items.get(L.id).deleted)) L = L.prev;
     const it = L && B.items.get(L.id);
     if (!it || it.deleted || !B.project || L.project !== B.project.id) return null;
-    if (it.x !== L.x || it.y !== L.y || it.w !== L.w || it.rot) return null;
+    if (Math.abs(it.x - L.x) > 0.05 || Math.abs(it.y - L.y) > 0.05 || Math.abs(it.w - L.w) > 0.05 || it.rot) return null;
     const same = it.color === B.pen.color && it.style === B.pen.style && Math.abs(it.sw - Math.max(B.pen.size, 1 / B.view.s)) <= 0.11 && (it.op == null ? 1 : it.op) === (B.pen.op == null ? 1 : B.pen.op);
     const k = it.w / it.nw;
     return { id: it.id, same, pts: parsePts(it.pts).map((q) => ({ x: it.x + q.x * k, y: it.y + q.y * k })) };
@@ -3547,7 +3549,7 @@
     B.hoverId = null;
     undecodable.clear();
     if (B.tool !== 'select') setTool('select');
-    B.textItem = null; B.penLast = null;
+    B.textItem = null;
     B.project = p.record;
     B.mediaBase = p.mediaBase;
     B.readOnly = !!p.readOnly;

@@ -60,6 +60,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const s3 = await strokes();
   expect('one undo takes off only the last part', s3.length === 1 && s3[0].pts.length === 2, s3);
 
+  // Shift drag, let go, Shift click: where you let go is a corner, and the line carries on from it
+  await win.keyboard.down('Shift');
+  await win.mouse.move(600, 300); await win.mouse.down();
+  await win.mouse.move(700, 200, { steps: 6 }); await win.mouse.up();
+  await sleep(100);
+  await win.mouse.click(800, 200);
+  await win.keyboard.up('Shift');
+  await sleep(100);
+  const sd = await strokes();
+  const e1 = await W(700, 200), e2 = await W(800, 200);
+  expect('Shift drag then Shift click carries on from where you let go', sd.length === 1 && sd[0].pts.length === 4 && near(sd[0].pts[2], e1) && near(sd[0].pts[3], e2), sd);
+  await win.keyboard.press('ControlOrMeta+Z'); await sleep(100);
+  await win.keyboard.press('ControlOrMeta+Z'); await sleep(150);
+
   // A pen change keeps the point but starts a new line
   await win.evaluate(() => { Board.pen.color = '#FF5A5A'; });
   await win.keyboard.down('Shift');
@@ -86,10 +100,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const s6 = await strokes();
   expect('the start of a line snaps to the end of another', near(s6[3].pts[0], a), s6[3].pts[0]);
   // Hold Mod: no snapping
-  await win.keyboard.down('Control');
+  // Cmd on a Mac (Ctrl there is a right click), Ctrl elsewhere
+  const modKey = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await win.keyboard.down(modKey);
   await win.mouse.move(307, 304); await win.mouse.down();
   await win.mouse.move(420, 380, { steps: 6 }); await win.mouse.up();
-  await win.keyboard.up('Control');
+  await win.keyboard.up(modKey);
   await sleep(100);
   const s7 = await strokes();
   const raw = await W(307, 304);
