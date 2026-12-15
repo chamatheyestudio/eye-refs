@@ -54,6 +54,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const s2 = await strokes();
   const a = await W(300, 300), b = await W(600, 300), c = await W(600, 500);
   const near = (p, q) => Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1;
+  expect('Shift click corners stay sharp, not rounded', await win.evaluate(() => { const it = Board.live().find((i) => i.type === 'draw'); const d = Board.els.get(it.id).querySelector('path').getAttribute('d'); return it.sharp === true && !/Q/.test(d); }));
   expect('Shift clicks join into one straight line', s2.length === 1 && s2[0].pts.length === 3 && near(s2[0].pts[0], a) && near(s2[0].pts[1], b) && near(s2[0].pts[2], c), s2);
   await win.keyboard.press('ControlOrMeta+Z');
   await sleep(150);
@@ -71,6 +72,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const sd = await strokes();
   const e1 = await W(700, 200), e2 = await W(800, 200);
   expect('Shift drag then Shift click carries on from where you let go', sd.length === 1 && sd[0].pts.length === 4 && near(sd[0].pts[2], e1) && near(sd[0].pts[3], e2), sd);
+  expect('Shift drag corners stay sharp too', await win.evaluate(() => { const it = Board.live().find((i) => i.type === 'draw'); return it.sharp === true && !/Q/.test(Board.els.get(it.id).querySelector('path').getAttribute('d')); }));
   await win.keyboard.press('ControlOrMeta+Z'); await sleep(100);
   await win.keyboard.press('ControlOrMeta+Z'); await sleep(150);
 

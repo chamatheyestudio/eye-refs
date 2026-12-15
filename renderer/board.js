@@ -268,8 +268,8 @@
       if (it.type === 'draw') {
         m.setAttribute('viewBox', `0 0 ${it.nw} ${it.nh}`);
         const path = m.firstChild;
-        const key = it.pts + (it.style || '');
-        if (path.dataset.key !== key) { path.dataset.key = key; path.setAttribute('d', strokePath(parsePts(it.pts), it.style === 'arrow' ? (it.sw || 4) : 0)); }
+        const key = it.pts + (it.style || '') + (it.sharp ? '|s' : '');
+        if (path.dataset.key !== key) { path.dataset.key = key; path.setAttribute('d', strokePath(parsePts(it.pts), it.style === 'arrow' ? (it.sw || 4) : 0, it.sharp)); }
         path.setAttribute('stroke', it.color || '#D7F04A');
         path.setAttribute('stroke-width', it.sw || 4);
         path.setAttribute('stroke-opacity', it.op == null ? 1 : it.op);
@@ -809,11 +809,12 @@
         // Same pen: one joined line. Pen changed since: a new line from where the last one ended.
         if (last.same) g.join = last;
         g.straight = true;
+        g.sharp = !last.same || last.sharp || last.pts.length <= 2;
         g.pts.push(...(last.same ? last.pts : [last.pts[last.pts.length - 1]]));
         g.anchor = g.pts.length - 1;
         g.pts.push(start);
         g.moved = true;
-        path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? sw : 0));
+        path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? sw : 0, g.sharp));
       } else g.pts.push(start);
       return;
     }
@@ -901,7 +902,7 @@
         p = penSnap(p, e);
         g.pts.length = g.anchor + 1;
         if (len * B.view.s >= 1.5) { g.pts.push(p); g.moved = true; }
-        g.path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? g.sw : 0));
+        g.path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? g.sw : 0, g.sharp));
         return;
       }
       if (g.anchor != null && !g.straight) g.anchor = null;
@@ -911,7 +912,7 @@
         p = penSnap(p, e);
         g.pts.length = g.anchor + 1;
         g.pts.push(p);
-        g.path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? g.sw : 0));
+        g.path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? g.sw : 0, g.sharp));
         return;
       }
       penSnapMark(null);
@@ -919,7 +920,7 @@
       if (Math.hypot(p.x - last.x, p.y - last.y) * B.view.s < 1.5) return;
       g.moved = true;
       g.pts.push(p);
-      g.path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? g.sw : 0));
+      g.path.setAttribute('d', strokePath(g.pts, B.pen.style === 'arrow' ? g.sw : 0, g.sharp));
       return;
     }
     if (g.type === 'erase') { eraseAt(g, e.clientX, e.clientY); return; }
@@ -1474,19 +1475,20 @@
     for (let i = 0; i + 1 < n.length; i += 2) out.push({ x: n[i], y: n[i + 1] });
     return out;
   }
-  function strokePath(pts, arrow) {
+  // Straight lines made with Shift keep their corners sharp; freehand is smoothed
+  function strokePath(pts, arrow, sharp) {
     if (!pts.length) return '';
     if (arrow && pts.length > 1) {
       // Head points back along the last stretch of the line
       const tip = pts[pts.length - 1];
       let back = pts[0];
-      for (let i = pts.length - 2; i >= 0; i--) { if (Math.hypot(tip.x - pts[i].x, tip.y - pts[i].y) > arrow * 4) { back = pts[i]; break; } }
+      for (let i = pts.length - 2; i >= 0; i--) { if (sharp || Math.hypot(tip.x - pts[i].x, tip.y - pts[i].y) > arrow * 4) { back = pts[i]; if (Math.hypot(tip.x - back.x, tip.y - back.y) > 0) break; } }
       const a = Math.atan2(tip.y - back.y, tip.x - back.x), L = arrow * 4.5;
       const h1 = { x: tip.x - L * Math.cos(a - 0.5), y: tip.y - L * Math.sin(a - 0.5) };
       const h2 = { x: tip.x - L * Math.cos(a + 0.5), y: tip.y - L * Math.sin(a + 0.5) };
-      return strokePath(pts) + ` M${h1.x} ${h1.y} L${tip.x} ${tip.y} L${h2.x} ${h2.y}`;
+      return strokePath(pts, 0, sharp) + ` M${h1.x} ${h1.y} L${tip.x} ${tip.y} L${h2.x} ${h2.y}`;
     }
-    if (pts.length < 3) return `M${pts[0].x} ${pts[0].y}` + pts.slice(1).map((p) => ` L${p.x} ${p.y}`).join('');
+    if (pts.length < 3 || sharp) return `M${pts[0].x} ${pts[0].y}` + pts.slice(1).map((p) => ` L${p.x} ${p.y}`).join('');
     let d = `M${pts[0].x} ${pts[0].y}`;
     for (let i = 1; i < pts.length - 1; i++) {
       const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
@@ -1507,7 +1509,8 @@
     const nw = r(x1 - x0), nh = r(y1 - y0);
     const id = uid();
     const on = hostForBox({ x: x0, y: y0, w: nw, h: nh });
-    const changes = [{ id, fields: { type: 'draw', on: on || null, pts, nw, nh, w: nw, x: x0, y: y0, sw: r(g.sw), color: B.pen.color, op: B.pen.op == null ? 1 : B.pen.op, style: B.pen.style, z: maxZ() + 1, rot: 0, deleted: false, created: Date.now(), addedBy: B.me.name } }];
+    const sharp = !!g.sharp || g.pts.length <= 2;
+    const changes = [{ id, fields: { type: 'draw', sharp, on: on || null, pts, nw, nh, w: nw, x: x0, y: y0, sw: r(g.sw), color: B.pen.color, op: B.pen.op == null ? 1 : B.pen.op, style: B.pen.style, z: maxZ() + 1, rot: 0, deleted: false, created: Date.now(), addedBy: B.me.name } }];
     // Joined to the last line: it becomes one line, and one undo takes the new part off
     if (g.join) changes.push({ id: g.join.id, fields: { deleted: true } });
     commit(changes);
@@ -1524,9 +1527,10 @@
     const it = L && B.items.get(L.id);
     if (!it || it.deleted || !B.project || L.project !== B.project.id) return null;
     if (Math.abs(it.x - L.x) > 0.05 || Math.abs(it.y - L.y) > 0.05 || Math.abs(it.w - L.w) > 0.05 || it.rot) return null;
+    const sharp = !!it.sharp;
     const same = it.color === B.pen.color && it.style === B.pen.style && Math.abs(it.sw - Math.max(B.pen.size, 1 / B.view.s)) <= 0.11 && (it.op == null ? 1 : it.op) === (B.pen.op == null ? 1 : B.pen.op);
     const k = it.w / it.nw;
-    return { id: it.id, same, pts: parsePts(it.pts).map((q) => ({ x: it.x + q.x * k, y: it.y + q.y * k })) };
+    return { id: it.id, same, sharp, pts: parsePts(it.pts).map((q) => ({ x: it.x + q.x * k, y: it.y + q.y * k })) };
   }
 
   // Pen snapping: the ends of a line catch on corners, edge middles and centres of pieces,
@@ -3370,7 +3374,7 @@
         x.strokeStyle = it.color || '#D7F04A'; x.globalAlpha = op;
         x.lineWidth = it.sw || 4; x.lineCap = 'round'; x.lineJoin = 'round';
         if (it.style === 'dotted') x.setLineDash([0, (it.sw || 4) * 2]);
-        x.stroke(new Path2D(strokePath(parsePts(it.pts), it.style === 'arrow' ? (it.sw || 4) : 0)));
+        x.stroke(new Path2D(strokePath(parsePts(it.pts), it.style === 'arrow' ? (it.sw || 4) : 0, it.sharp)));
       } else if (it.type === 'note') {
         const fs = it.fs || 16;
         const node = B.els.get(it.id);

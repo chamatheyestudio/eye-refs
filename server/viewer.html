@@ -133,17 +133,17 @@
     return { w: it.w, h: vh * k, k: k };
   }
   function parsePts(s) { var n = String(s || '').split(' ').map(Number), out = []; for (var i = 0; i + 1 < n.length; i += 2) out.push({ x: n[i], y: n[i + 1] }); return out; }
-  function strokePath(pts, arrow) {
+  function strokePath(pts, arrow, sharp) {
     if (!pts.length) return '';
     var d = 'M' + pts[0].x + ' ' + pts[0].y;
-    if (pts.length < 3) { for (var i = 1; i < pts.length; i++) d += ' L' + pts[i].x + ' ' + pts[i].y; }
+    if (pts.length < 3 || sharp) { for (var i = 1; i < pts.length; i++) d += ' L' + pts[i].x + ' ' + pts[i].y; }
     else {
       for (var j = 1; j < pts.length - 1; j++) d += ' Q' + pts[j].x + ' ' + pts[j].y + ' ' + (pts[j].x + pts[j + 1].x) / 2 + ' ' + (pts[j].y + pts[j + 1].y) / 2;
       d += ' L' + pts[pts.length - 1].x + ' ' + pts[pts.length - 1].y;
     }
     if (arrow && pts.length > 1) {
       var tip = pts[pts.length - 1], back = pts[0];
-      for (var b = pts.length - 2; b >= 0; b--) if (Math.hypot(tip.x - pts[b].x, tip.y - pts[b].y) > arrow * 4) { back = pts[b]; break; }
+      for (var b = pts.length - 2; b >= 0; b--) if ((sharp && Math.hypot(tip.x - pts[b].x, tip.y - pts[b].y) > 0) || Math.hypot(tip.x - pts[b].x, tip.y - pts[b].y) > arrow * 4) { back = pts[b]; break; }
       var a = Math.atan2(tip.y - back.y, tip.x - back.x), L = arrow * 4.5;
       d += ' M' + (tip.x - L * Math.cos(a - 0.5)) + ' ' + (tip.y - L * Math.sin(a - 0.5)) + ' L' + tip.x + ' ' + tip.y + ' L' + (tip.x - L * Math.cos(a + 0.5)) + ' ' + (tip.y - L * Math.sin(a + 0.5));
     }
@@ -177,7 +177,7 @@
         svg.setAttribute('viewBox', '0 0 ' + it.nw + ' ' + it.nh); svg.setAttribute('preserveAspectRatio', 'none');
         svg.setAttribute('width', d.w); svg.setAttribute('height', d.h);
         var p = document.createElementNS(SVGNS, 'path');
-        p.setAttribute('d', strokePath(parsePts(it.pts), it.style === 'arrow' ? (it.sw || 4) : 0));
+        p.setAttribute('d', strokePath(parsePts(it.pts), it.style === 'arrow' ? (it.sw || 4) : 0, it.sharp));
         p.setAttribute('fill', 'none'); p.setAttribute('stroke', it.color || '#D7F04A'); p.setAttribute('stroke-width', it.sw || 4); p.setAttribute('stroke-opacity', it.op == null ? 1 : it.op);
         p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
         if (it.style === 'dotted') p.setAttribute('stroke-dasharray', '0 ' + (it.sw || 4) * 2);
